@@ -29,6 +29,8 @@ Use Windows PowerShell, stable Rust with x86_64-pc-windows-gnullvm, LLVM MinGW t
     python -I -B windows/worker_crash_test.py
     python windows/session_test.py
 
+Three optional checks use this PC's real software. `node windows/extension_live_test.js Edge` loads the extension in a disposable Edge, Chrome or Brave profile. It registers the native host during the test and removes it afterward. It refuses to run if Navi is already registered. `python windows/provider_test.py claude --confirm` sends one short prompt with the signed-in account and uses a little of its allowance. `python windows/endurance_test.py --runs 5` repeats full-size T3 boots and needs the Acer disk. `python windows/benchmark.py` measures Station startup and idle cost.
+
 Use a clean non-elevated test account without custom NAVI_* overrides. The tests create a disposable host profile, launch a hidden WebView2, run reviewed calculations in Mini and PowerShell, and close the test processes. The host test retains screenshots in its temporary profile. Tests do not use personal provider logins.
 
 Run `python -I -B windows/queue_test.py` without `--t3` for Mini and Station only. Set `NAVI_TEST_MODEL` to a trusted local GGUF file to include a real queued inference. The optional `--t3` test requires the read-only Acer installation and compatibility layer and runs a mixed T3 and Mini batch. The recovery test races both Mini slots for one assignment while its disposable Station daemon is offline, then checks receipt delivery and acknowledgement across two restarts.

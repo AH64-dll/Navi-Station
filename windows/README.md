@@ -223,10 +223,10 @@ For host inference, select your trusted local model file. The package contains n
 
 ## Qualification limits
 
-- WebView2 loaded the original scene and live daemon status. The settings round trip, native PowerShell launch, resize, input, output, stop and daemon shutdown passed in a disposable profile. Use the packaged launcher. Starting the daemon with redirected standard streams can break interactive terminal startup.
+- WebView2 loaded the original scene and live daemon status. The settings round trip, native PowerShell launch, resize, input, output, stop and daemon shutdown passed in a disposable profile.
 - Both Mini slots returned correct receipts in separate tests. WHPX booted the Mini kernel in an experimental probe with register warnings. The shipped Mini path uses TCG. Tests do not establish long-term reliability or Windows isolation equivalence.
 - The controller selected the RTX 4050 and Radeon individually and ran a local GGUF completion on each. No direct guest GPU assignment was tested.
-- Remaining work includes full-size T3 workload testing, memory pressure and crash recovery, private browser sign-in and network qualification, live browser installation, live provider and project-link qualification, physical audio devices, Connect accounts, scheduling and live profile cutover, endurance and fault testing, signed installation and updates. Some Linux controls remain visible without a working Windows integration.
+- See the [status by feature](https://github.com/AH64-dll/Navi-Station/blob/main/docs/windows/status.md) for passed checks and remaining work. Some Linux controls remain visible without a working Windows integration.
 - No T3 job is rerouted to Mini or the personal workspace. Do not use this preview as a replacement for the original Fedora environment.
 
 ## Runtime origins

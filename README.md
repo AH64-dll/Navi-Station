@@ -7,7 +7,7 @@ Navi is a desktop workspace for running agents, managing projects and reviewing 
 - [Windows setup and usage](windows/README.md) and [build instructions](windows/BUILD.md)
 - [VM architecture, T3 OS and Mini](crates/navi-vm/README.md)
 - [Navi OS development plan](docs/NAVI-OS-PLAN.md) — T3 OS 0.0.8 upgrade, VM optimization, automatic updates and maintenance
-- [Windows qualification and limitations](docs/windows/qualification.md)
+- [Windows status by feature](docs/windows/status.md) and [qualification details](docs/windows/qualification.md)
 - [Linux VM pilot](docs/T3OS.md) and [orchestration](docs/ORCHESTRATION.md)
 
 The Windows preview supports an offline T3 console with saved or temporary storage, browser jobs, Mini, local model inference and a separate Debian WSL Sandbox. GPU translation was tested on AMD Radeon and NVIDIA RTX 4050. CUDA and direct PCI assignment remain unverified.

@@ -89,6 +89,18 @@ The crash test reproduced a limitation previously noted in windows/BUILD.md. Whe
 
 Run the terminal tests from a normal PowerShell window. A parent that ignores Ctrl+C, such as some Git Bash sessions, passes that setting to the terminal and makes the interrupt check fail.
 
+## Live agents, browsers and T3 follow-up
+
+Claude Code 2.1.358, Codex 0.179.0 and OpenCode 2.6.7 each answered one short prompt through a disposable Station using the account already signed in. Each called navi_track_task and the completed task appeared in the selected project. OpenCode used a free hosted model. It failed at first because OpenCode 2 attaches to a shared background server that never receives the launch configuration. Antigravity 1.5.20 stopped because its own settings require an API key that is not set.
+
+The packaged extension ran in disposable headless profiles of Edge 159, Chrome 158 and Brave 159. It reached Station through the registered native host. Navi's popup attached one local page and only that tab was shared. The page script refused a stale click and performed a current one. Reloading the page ended access. The test presets the site grant because the permission dialog needs a person. Clicks were delivered from the extension worker because Station sends them only through its assistant.
+
+The original T3 image matched its full checksum again. The lifecycle, worker crash, mixed queue, Radeon, RTX 4050 and console tests passed on the current build. A standard dynamic run used 12 vCPUs and 4352 MiB. The guest acknowledged 4288 and 4352 MiB. Larger and repeated full-size runs wait for more free memory. T3 needs 8704 MiB available because 4 GiB stays reserved for Windows.
+
+Low memory and disk loss are linked on this PC. Windows grew its page file to 11.5 GB during testing and drive C lost several gigabytes. Tests that stop for low disk space can recover after closing memory-heavy programs.
+
+The Acer mount disappears when Debian goes idle and shuts down. Station holds a Debian session to prevent this. When running tests from a terminal, keep a Debian session open.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

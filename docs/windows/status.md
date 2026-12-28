@@ -1,0 +1,56 @@
+# Windows migration status
+
+Checked December 28, 2026 on Windows 11 Home build 26200 with 24 GiB RAM, 12 logical processors, Radeon graphics and an RTX 4050. **Pass** means the named check ran on this PC unless it says otherwise. **Blocked** names what is missing. Details and limits are in [the qualification notes](qualification.md).
+
+This is a preview. Keep the original Fedora environment.
+
+| Area | Status | Evidence | Not covered |
+|---|---|---|---|
+| Station daemon and interface | Pass | 79 Rust tests, WebView2 scene, settings, UI reconnect, clean restart | Accessibility, IME and multiple displays |
+| Terminals | Pass | Resize, Unicode, interrupt, 512 KiB replay, child cleanup, redirected daemon output | UNC and extended-length paths, long sessions |
+| Daemon crash | Pass | Twelve acknowledged edits kept, dead terminal reported, new terminal opened | Power loss |
+| Sandbox | Pass | No host drives, desktop, WSL interop or network. Two profiles stayed separate. Stopping Station closed the private browser | Live websites and sign-in |
+| T3 OS browser jobs | Pass | Original image checksum, authenticated offline job, cancellation, crash recovery, mixed queue with Mini | Repeated full-size runs, sleep and drive removal |
+| T3 OS resources | Pass at 4352 MiB | Dynamic mode with 12 vCPUs and live memory changes | Above 8 GiB |
+| T3 OS graphics | Pass | Pixel readback on Radeon and RTX 4050 | CUDA, direct GPU assignment, browser acceleration |
+| T3 OS console | Pass at 1280 MiB | Keyboard echo, saved disk across two boots, forced exit and recovery | Signing in to the guest |
+| Mini | Pass | Both slots, pause, stale scratch cleanup, first launch from a packaged app | Sustained load |
+| Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Unattended scheduling |
+| Local inference | Pass | Queued GPU completion, worker termination, approval and refusal | Larger models |
+| Claude Code, Codex, OpenCode | Pass | Live prompt with the signed-in account. Each recorded a task in the selected project | Interactive approval prompts |
+| Antigravity | Blocked | Version launch passed. Its settings require a GEMINI_API_KEY that is not set | Live prompt |
+| Pi | Blocked | Not installed | Everything |
+| Browser extension | Pass | Live in Edge, Chrome and Brave: native host, popup attachment, click and revocation | The site permission dialog, Firefox |
+| Voice | Partial | Synthetic round trip | Microphone, playback and device changes need a person |
+| Connect | Partial | Loopback interface, setup, token and single instance | Telegram, WhatsApp and mail accounts |
+| Migration | Pass on copies | Edit, reopen, exact restore, upgrade and rollback with the real project database | Switching daily use to Windows |
+| Installer | Pass | Install, verify, upgrade from an earlier build, rollback, repair and uninstall | Actual sign-in launch |
+| Signed release | Blocked | Checksums only | Needs a code-signing certificate |
+
+## Fixed while testing
+
+- Terminals no longer exit when the daemon's output is redirected.
+- Starting Station again after a clean exit took about 2 seconds longer than needed. The median is now 50 ms instead of 2058 ms.
+- OpenCode 2 lost Navi's project tools because it used a shared server. Linked launches now use a private one.
+- Brave never found Navi because it reads Chrome's registry entry. Registration now uses that entry.
+- The first Mini job failed when Navi was started from a packaged app such as Codex.
+- Interrupted Mini jobs left 36 MB of scratch behind. Files older than an hour are now removed.
+
+## Measurements
+
+One run of `windows/benchmark.py` using an unoptimized build. Compare only with later runs on the same PC. No Linux reference was measured.
+
+| Measurement | Median | 95th percentile |
+|---|---|---|
+| Start with a new profile | 59 ms | 908 ms |
+| Start with an existing profile | 50 ms | 64 ms |
+| Status request including client start | 23 ms | 35 ms |
+| Terminal command including two client starts | 45 ms | 93 ms |
+
+Idle Station used 0.23% of one core and 2.1 MiB of private memory over 60 seconds, excluding the interface.
+
+## Roll back
+
+1. Choose Quit and stop sessions from the tray menu.
+2. Run `python -I -B $setup rollback` to return to the previous verified build, or `uninstall --confirm` to remove the program. See [the Windows guide](../../windows/README.md) for `$setup`.
+3. Profiles and projects stay in place. To undo project edits as well, restore the profile backup made before upgrading.
