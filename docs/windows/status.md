@@ -10,10 +10,10 @@ This is a preview. Keep the original Fedora environment.
 | Terminals | Pass | Resize, Unicode, interrupt, 512 KiB replay, child cleanup, redirected daemon output | UNC and extended-length paths, long sessions |
 | Daemon crash | Pass | Twelve acknowledged edits kept, dead terminal reported, new terminal opened | Power loss |
 | Sandbox | Pass | No host drives, desktop, WSL interop or network. Two profiles stayed separate. Stopping Station closed the private browser | Live websites and sign-in |
-| T3 OS browser jobs | Pass | Original image checksum, authenticated offline job, cancellation, crash recovery, mixed queue with Mini | Repeated full-size runs, sleep and drive removal |
-| T3 OS resources | Pass at 4352 MiB | Dynamic mode with 12 vCPUs and live memory changes | Above 8 GiB |
+| T3 OS browser jobs | Pass | Original image checksum, authenticated offline job, cancellation, crash recovery, mixed queue with Mini | Sleep and drive removal |
+| T3 OS resources | Pass | Fixed 4096 MiB, dynamic up to 8960 MiB with acknowledged changes, five consecutive full-size graphics runs | Runs lasting hours, resizing under natural memory pressure |
 | T3 OS graphics | Pass | Pixel readback on Radeon and RTX 4050 | CUDA, direct GPU assignment, browser acceleration |
-| T3 OS console | Pass at 1280 MiB | Keyboard echo, saved disk across two boots, forced exit and recovery | Signing in to the guest |
+| T3 OS console | Partial | Login prompt, guest keyboard device, saved disk across two full-size boots, forced exit and recovery | Typing in the window with a physical keyboard, signing in to the guest |
 | Mini | Pass | Both slots, pause, stale scratch cleanup, first launch from a packaged app | Sustained load |
 | Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Unattended scheduling |
 | Local inference | Pass | Queued GPU completion, worker termination, approval and refusal | Larger models |
@@ -25,6 +25,7 @@ This is a preview. Keep the original Fedora environment.
 | Connect | Partial | Loopback interface, setup, token and single instance | Telegram, WhatsApp and mail accounts |
 | Migration | Pass on copies | Edit, reopen, exact restore, upgrade and rollback with the real project database | Switching daily use to Windows |
 | Installer | Pass | Install, verify, upgrade from an earlier build, rollback, repair and uninstall | Actual sign-in launch |
+| Clean-machine build | Pass | Windows and Linux workflows on hosted runners | T3 OS, which needs the Acer image |
 | Signed release | Blocked | Checksums only | Needs a code-signing certificate |
 
 ## Fixed while testing
@@ -34,6 +35,7 @@ This is a preview. Keep the original Fedora environment.
 - OpenCode 2 lost Navi's project tools because it used a shared server. Linked launches now use a private one.
 - Brave never found Navi because it reads Chrome's registry entry. Registration now uses that entry.
 - The first Mini job failed when Navi was started from a packaged app such as Codex.
+- Imported source had Windows line endings and had lost executable permissions, which broke Linux builds and installs.
 - Interrupted Mini jobs left 36 MB of scratch behind. Files older than an hour are now removed.
 
 ## Measurements

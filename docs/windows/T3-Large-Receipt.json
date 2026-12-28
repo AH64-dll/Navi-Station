@@ -1,0 +1,58 @@
+{
+  "generation": "b9c5aaa0de4f4bf28f075dc9ddf39005",
+  "accelerator": "whpx",
+  "cpus": 12,
+  "memory_mib": 8960,
+  "diagnostic": false,
+  "dynamic": true,
+  "changes": [
+    {
+      "requested_mib": 8896,
+      "actual_mib": 8896
+    },
+    {
+      "requested_mib": 8960,
+      "actual_mib": 8960
+    }
+  ],
+  "sha256": "15fa982aa6856d0dfa5f0af886e740d240d872c08e7487beff46d7d980cceb74",
+  "job": {
+    "history": [
+      {
+        "at": "2026-12-28T18:29:01.334Z",
+        "from": null,
+        "note": "submitted",
+        "to": "queued"
+      },
+      {
+        "at": "2026-12-28T18:29:01.334Z",
+        "from": "queued",
+        "note": "connecting",
+        "to": "starting"
+      },
+      {
+        "at": "2026-12-28T18:29:01.335Z",
+        "from": "starting",
+        "note": "worker started",
+        "to": "running"
+      },
+      {
+        "at": "2026-12-28T18:29:34.888Z",
+        "from": "running",
+        "note": "received",
+        "to": "verifying"
+      },
+      {
+        "at": "2026-12-28T18:29:34.981Z",
+        "from": "verifying",
+        "note": "artifact saved",
+        "to": "completed"
+      }
+    ],
+    "id": "offline-browser",
+    "state": "completed"
+  },
+  "graphics": "DRM ['virtio-pci'] ['renderD128']\nrender node opened\nGBM ready\nEGL ready\nrenderer b'virgl (ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001900) Dir...)'\npixel [0, 255, 0, 255]",
+  "preference": "Auto",
+  "graphics_verified": true
+}

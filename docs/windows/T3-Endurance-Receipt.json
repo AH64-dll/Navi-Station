@@ -1,0 +1,50 @@
+{
+  "runs": 5,
+  "graphics": true,
+  "median_seconds": 43.8,
+  "slowest_seconds": 43.8,
+  "start_free_mib": 12296,
+  "end_free_mib": 12433,
+  "rows": [
+    {
+      "seconds": 43.8,
+      "memory_mib": 7424,
+      "cpus": 12,
+      "changes": 0,
+      "reclaim_seconds": 0.0,
+      "free_mib": 12718
+    },
+    {
+      "seconds": 43.8,
+      "memory_mib": 7936,
+      "cpus": 12,
+      "changes": 0,
+      "reclaim_seconds": 0.0,
+      "free_mib": 12542
+    },
+    {
+      "seconds": 43.8,
+      "memory_mib": 7680,
+      "cpus": 12,
+      "changes": 0,
+      "reclaim_seconds": 0.0,
+      "free_mib": 12574
+    },
+    {
+      "seconds": 42.7,
+      "memory_mib": 7936,
+      "cpus": 12,
+      "changes": 0,
+      "reclaim_seconds": 0.0,
+      "free_mib": 12462
+    },
+    {
+      "seconds": 43.2,
+      "memory_mib": 7680,
+      "cpus": 12,
+      "changes": 0,
+      "reclaim_seconds": 0.0,
+      "free_mib": 12433
+    }
+  ]
+}

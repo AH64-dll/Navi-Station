@@ -26,14 +26,23 @@ def observe(cmd, folder):
     file.unlink()
     if header != b"P6" or depth != b"255" or dims != b"1280 800":
         return
-    def cells(x, width):
-        return b"".join(pixels[(y*1280+x)*3:(y*1280+x+width)*3] for y in range(384, 400))
-    if hashlib.sha256(cells(0, 136)).hexdigest() != "93cb804f55c63a33b575ecb699c71fa58c1e0e9139e90d557a1dcb1ff4887004":
+    # T3 can start with either of two console fonts, so match which 8 by 16 cells hold text.
+    # The background is not pure black. The top 13 rows exclude the underline cursor.
+    def lit(column, top=384):
+        return any(pixels[(y*1280+x)*3] > 100 for y in range(top, top+13) for x in range(column*8, column*8+8))
+    prompt = "navi-pilot login: "
+    if [lit(i) for i in range(len(prompt))] != [char != " " for char in prompt] or lit(0, 400):
         return
+    typed = [lit(i) for i in (18, 19, 20)]
     if not (root / "login").exists():
-        (root / "login").touch()
-    # Two characters place an echoed glyph beyond the initial blinking cursor.
-    if (root / "typed").exists() and any(cells(144, 8)[:8*13*3]):
+        if typed == [False] * 3:
+            # A hidden desktop never gives the SDL window focus, so it ignores window messages.
+            # Use the guest's keyboard device. Typing in the window needs a manual check.
+            for _ in range(2):
+                cmd("send-key", keys=[{"type": "qcode", "data": "x"}])
+                time.sleep(.3)
+            (root / "login").touch()
+    elif typed == [True, True, False]:
         (root / "echoed").touch()
 
 
@@ -148,19 +157,12 @@ def run(persistent=False, recovery=None):
                     break
                 assert kernel.WaitForSingleObject(proc, 1000) != 0
             assert (root / "login").exists(), "Expected login prompt missing"
-            hwnd = wt.HWND(windows()[0][0])
-            for _ in range(2):
-                assert user.PostMessageW(hwnd, 0x100, 88, 0x002d0001)
-                time.sleep(.15)
-                assert user.PostMessageW(hwnd, 0x101, 88, 0xc02d0001)
-                time.sleep(.15)
-            (root / "typed").touch()
             for _ in range(20):
                 if (root / "echoed").exists():
                     break
                 time.sleep(.4)
             assert (root / "echoed").exists(), "Guest keyboard echo missing"
-            print("Guest prompt matched. SDL key echo verified without pressing Enter.", flush=True)
+            print("Guest prompt matched. Guest keyboard echo verified without pressing Enter.", flush=True)
         for _ in range(36):
             assert kernel.WaitForSingleObject(proc, 1500) != 0
             if windows() and command("status").get("elapsed_seconds", 0) >= 35:
