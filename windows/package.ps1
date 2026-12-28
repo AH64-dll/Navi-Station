@@ -1,0 +1,45 @@
+param([string]$Sdk,[string]$Destination,[string]$Qemu,[string]$Llama,[string]$Mini,[string]$T3)
+$ErrorActionPreference='Stop'
+$dst=[IO.Path]::GetFullPath($Destination)
+$Sdk=[IO.Path]::GetFullPath($Sdk)
+Push-Location "$PSScriptRoot\.."
+try {
+New-Item -ItemType Directory -Force $dst,"$dst\app" | Out-Null
+Copy-Item "$Sdk/lib/net462/Microsoft.Web.WebView2.Core.dll","$Sdk/lib/net462/Microsoft.Web.WebView2.WinForms.dll","$Sdk/runtimes/win-x64/native/WebView2Loader.dll","windows/bridge.js","target/debug/navid.exe","target/debug/navi-vm.exe" $dst -Force
+Copy-Item "$Sdk/LICENSE.txt" "$dst/WebView2-LICENSE.txt"
+Copy-Item "$Sdk/NOTICE.txt" "$dst/WebView2-NOTICE.txt"
+Copy-Item LICENSE,windows/README.md,windows/migrate.py $dst
+New-Item -ItemType Directory -Force "$dst/sandbox" | Out-Null
+Copy-Item windows/sandbox.py,windows/private_display.py,apps/navi/scripts/workspace.py,apps/navi/scripts/workspace_practice.py,apps/navi/scripts/workspace_browser.py,apps/navi/scripts/workspace_window.py,apps/navi/scripts/workspace_guest_browser.py "$dst/sandbox"
+if($T3){
+    New-Item -ItemType Directory -Force "$dst/t3/pycdlib" | Out-Null
+    Copy-Item windows/windows_queue.py,crates/navi-vm/python/assignments.py,crates/navi-vm/python/activity.py,crates/navi-vm/python/meter.py,crates/navi-vm/python/station.py "$dst/t3"
+    Copy-Item windows/acer.py,windows/t3_browser.py,windows/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py,"$T3/navi-vm-linux" "$dst/t3"
+    Copy-Item "$T3/iso-lib/pycdlib/*.py" "$dst/t3/pycdlib"
+    Copy-Item "$T3/iso-lib/pycdlib-1.14.0.dist-info/COPYING" "$dst/t3/pycdlib/COPYING"
+}
+if($Qemu) {
+    New-Item -ItemType Directory -Force "$dst/qemu/share" | Out-Null
+    Copy-Item "$Qemu/*.dll","$Qemu/qemu-system-x86_64.exe","$Qemu/qemu-img.exe","$Qemu/COPYING","$Qemu/COPYING.LIB" "$dst/qemu"
+    Copy-Item "$Qemu/share/*.rom","$Qemu/share/*.bin" "$dst/qemu/share"
+}
+if($Llama) {
+    New-Item -ItemType Directory -Force "$dst/llama" | Out-Null
+    Copy-Item "$Llama/*.dll","$Llama/llama-completion.exe","$Llama/LICENSE*" "$dst/llama"
+}
+if($Mini) {
+    New-Item -ItemType Directory -Force "$dst/mini" | Out-Null
+    Copy-Item "$Mini/vmlinuz","$Mini/base.cpio" "$dst/mini"
+}
+Copy-Item apps/navi/ui,apps/navi/browser,apps/navi/station_launcher.py,apps/navi/config "$dst\app" -Recurse -Force
+Copy-Item target/debug/navid.exe "$dst/NaviBrowserHost.exe" -Force
+Copy-Item skills $dst -Recurse -Force
+if(Test-Path target/debug/anu-bot.exe){Copy-Item target/debug/anu-bot.exe $dst -Force}
+Copy-Item windows/browser-host.ps1 $dst
+python.exe -I -B windows/browser_package.py $dst
+if($LASTEXITCODE){throw 'Browser package failed'}
+$speech=Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Speech" -Recurse -Filter System.Speech.dll | Select-Object -First 1
+if(!$speech){throw 'Windows .NET System.Speech is required'}
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 "/out:$dst\Navi.exe" "/r:$dst\Microsoft.Web.WebView2.Core.dll" "/r:$dst\Microsoft.Web.WebView2.WinForms.dll" "/r:$($speech.FullName)" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll windows\Station.cs windows\PrivateStation.cs windows\Speech.cs
+if ($LASTEXITCODE) { throw 'Station compilation failed' }
+} finally { Pop-Location }

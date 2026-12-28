@@ -1,0 +1,41 @@
+name: Navi Windows
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 65
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Station, VM controller and Connect on MSVC
+        shell: pwsh
+        run: |
+          cargo build --locked -p navid -p navi-vm -p anu-bot
+      - name: Station tests
+        run: cargo test --locked -p navid --bin navid
+      - name: VM ledger tests
+        run: cargo test --locked -p navi-vm --lib
+      - name: Build the native Windows UI and run disposable tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          nuget install Microsoft.Web.WebView2 -Version 1.0.3537.50 -OutputDirectory "$env:RUNNER_TEMP" -NonInteractive
+          if($LASTEXITCODE){ throw 'WebView2 SDK download failed' }
+          $env:NAVI_TEST_PACKAGE="$env:RUNNER_TEMP\Navi preview"
+          .\windows\package.ps1 -Sdk "$env:RUNNER_TEMP\Microsoft.Web.WebView2.1.0.3537.50" -Destination $env:NAVI_TEST_PACKAGE
+          foreach($test in @('transport_test','browser_test','connect_test','migration_test','resource_test','acer_test')){
+            python -B "windows/$test.py"
+            if($LASTEXITCODE){ throw $test }
+          }
+          node windows/extension_test.js
+          if($LASTEXITCODE){ throw 'Extension test failed' }
+          node --check apps/navi/ui/station.js

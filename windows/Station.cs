@@ -1,0 +1,395 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Drawing;
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+partial class Station : Form {
+    const string Page="https://station.navi.invalid/index.html";
+    static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
+    static readonly string Home=Environment.GetEnvironmentVariable("NAVI_WINDOWS_HOME") ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Navi","Windows");
+    static readonly string Runtime=Path.Combine(Home,"runtime");
+    static readonly string AppDir=Path.Combine(Root,"app");
+    static readonly Encoding Utf8=new UTF8Encoding(false,true);
+    static readonly bool Test=Environment.GetEnvironmentVariable("NAVI_HOST_TEST")=="1";
+    static JavaScriptSerializer Json(){return new JavaScriptSerializer{MaxJsonLength=8388608};}
+    readonly WebView2 browser=new WebView2{Dock=DockStyle.Fill};
+    int revision, pending;
+    bool received;
+    NotifyIcon tray;
+    bool quitting;
+    Process acerSession;
+    void ReleaseAcerSession(){
+        var session=acerSession;
+        acerSession=null;
+        if(session==null)return;
+        try{session.StandardInput.Close();}catch(IOException){}
+        session.Dispose();
+    }
+    async Task CheckAcer(bool connect){
+        bool created=false;
+        try {
+            if(connect && (acerSession==null || acerSession.HasExited)){
+                ReleaseAcerSession();
+                acerSession=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"wsl.exe"),
+                    "-d Debian --exec /usr/bin/cat"){
+                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
+                    RedirectStandardOutput=true,RedirectStandardError=true});
+                created=true;
+            }
+            var info=new ProcessStartInfo("python.exe","-I -B t3\\acer.py"+(connect && !Test?" --connect":"")){
+                WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardOutput=true,RedirectStandardError=true};
+            using(var check=Process.Start(info)){
+                var output=check.StandardOutput.ReadToEndAsync();
+                var errors=check.StandardError.ReadToEndAsync();
+                await Task.Run(()=>check.WaitForExit());
+                string message=await output;
+                string error=await errors;
+                if(check.ExitCode!=0)throw new IOException(error);
+                if(connect && (acerSession==null || acerSession.HasExited))
+                    throw new IOException("The Debian session ended. Reconnect the drive before launching T3 OS.");
+                if(Test && !message.Contains("Acer verified read-only"))throw new IOException("Unexpected Acer response");
+                if(!Test && !IsDisposed)MessageBox.Show(message,"Acer SSD");
+            }
+        }catch(Exception e){
+            if(created)ReleaseAcerSession();
+            if(Test)throw;
+            if(!IsDisposed)MessageBox.Show(e.Message,"Acer check failed");
+        }
+    }
+    void SetupTray(){
+        var menu=new ContextMenuStrip();
+        EventHandler restore=delegate {Show();WindowState=FormWindowState.Normal;Activate();};
+        menu.Items.Add("Open Navi",null,restore);
+        var connect=menu.Items.Add("Open Navi Connect");
+        connect.Available=File.Exists(Path.Combine(Root,"anu-bot.exe"));
+        connect.Click+=delegate {
+            if(MessageBox.Show("Start Navi Connect on loopback? Previously linked accounts and scheduled routines can resume. A separate console opens. Press Ctrl+C there to stop Connect.","Navi Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            try{Process.Start(new ProcessStartInfo(Path.Combine(Root,"anu-bot.exe")){WorkingDirectory=Root,UseShellExecute=true});}
+            catch(Exception e){MessageBox.Show(e.Message,"Connect unavailable");}
+        };
+        var media=new ToolStripMenuItem("Acer SSD");
+        media.Available=File.Exists(Path.Combine(Root,@"t3\acer.py"));
+        menu.Items.Add(media);
+        var verify=media.DropDownItems.Add("Check T3 OS disk");
+        var attach=media.DropDownItems.Add("Connect Acer read-only");
+        EventHandler checkMedia=async (sender,ev)=>{
+            bool mount=sender==attach;
+            if(mount && MessageBox.Show("Attach the Acer SA100 to Debian WSL and mount it read-only? Windows may ask for administrator approval and show the drive as Offline. Leave the drive connected during T3 sessions.",
+                "Acer SSD",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            media.Enabled=false;
+            try{await CheckAcer(mount);}finally{if(!IsDisposed)media.Enabled=true;}
+        };
+        verify.Click+=checkMedia;attach.Click+=checkMedia;
+        var test=menu.Items.Add("Test T3 OS browser offline");
+        var gpu=menu.Items.Add("Test T3 OS graphics and browser");
+        var storage=new ToolStripMenuItem("Saved T3 OS console");
+        menu.Items.Add(storage);
+        var saved=storage.DropDownItems.Add("Open or create");
+        var recover=storage.DropDownItems.Add("Recover interrupted session");
+        var rollback=storage.DropDownItems.Add("Return to last saved disk");
+        var power=menu.Items.Add("Shut down T3 OS console");
+        power.Click+=async delegate {
+            power.Enabled=false;
+            try {
+                string response=await Task.Run(()=>Resources(null,"status"));
+                var state=(Dictionary<string,object>)Json().Deserialize<Dictionary<string,object>>(response)["result"];
+                Guid gen;
+                if((string)state["state"]!="running" || (string)state["mode"]!="console" ||
+                    !Guid.TryParseExact((string)state["generation"],"N",out gen))
+                    throw new IOException("No running T3 console is ready for shutdown.");
+                if(MessageBox.Show("Request guest shutdown? Save your open files in T3 OS first.","Navi",
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
+                    await Task.Run(()=>Resources(null,"stop --confirm --generation "+gen.ToString("N")));
+            } catch(Exception e){MessageBox.Show(e.Message,"T3 shutdown");}
+            finally {power.Enabled=true;}
+        };
+        var console=menu.Items.Add("Open temporary T3 OS console");
+        var small=menu.Items.Add("Small T3 OS diagnostic (1280 MiB)");
+        test.Available=gpu.Available=small.Available=storage.Available=power.Available=console.Available=File.Exists(Path.Combine(Root,@"t3\t3_browser.py"));
+        EventHandler run=async (sender,ev)=>{
+            bool persistent=sender==saved || sender==recover || sender==rollback;
+            bool graphics=sender==gpu, diagnostic=sender==small, interactive=sender==console || persistent;
+            string recovery=sender==recover?" --recover":sender==rollback?" --rollback":"";
+            string size=diagnostic?"1280 MiB of guest RAM and up to four CPUs":"your saved CPU, RAM and balancing settings";
+            string note=graphics?" The GPU test uses your saved selection. A manual choice temporarily sets the Windows graphics preference for this QEMU executable.":"";
+            string prompt=persistent?"Open your saved offline T3 console? Guest writes stay on this Windows PC. Shut down inside T3 OS or choose Shut down T3 OS console from the tray to save. Closing the QEMU window can require recovery.":interactive?"Open the T3 OS login console? Use your guest credentials. All changes are discarded when the window closes or resource limits are reached.":"Boot the Acer T3 OS image in a temporary VM and run the built-in browser test?";
+            if(sender==recover)prompt="Try a copy of the interrupted disk? Recent writes may be incomplete. The interrupted file will be archived. "+prompt;
+            if(sender==rollback)prompt="Return to the last saved disk? The unfinished disk will be archived separately. "+prompt;
+            if(MessageBox.Show(prompt+" This uses "+size+" and no network."+note+" Leave the drive connected until the result appears.","Navi",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=false;
+            try {
+                string result=await Task.Run(()=>{
+                    var info=new ProcessStartInfo("python.exe","-I -B t3\\t3_browser.py "+(persistent?"console --persistent"+recovery+" ":interactive?"console ":"")+"--confirm"+(diagnostic?" --diagnostic":"")+(graphics?" --graphics":"")){
+                        WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
+                        RedirectStandardOutput=true,RedirectStandardError=true};
+                    using(var proc=Process.Start(info)){
+                        var error=proc.StandardError.ReadToEndAsync();
+                        var output=proc.StandardOutput.ReadToEnd();
+                        proc.WaitForExit();
+                        if(proc.ExitCode!=0)throw new Exception(error.Result);
+                        return persistent?"T3 OS shut down and the console disk was saved.":interactive?"Temporary T3 OS console closed. Guest changes were discarded.":output;
+                    }
+                });
+                MessageBox.Show(result,"Navi");
+            } catch(Exception e){MessageBox.Show(e.Message,"T3 OS test failed");}
+            finally {test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=true;}
+        };
+        test.Click+=run;gpu.Click+=run;small.Click+=run;console.Click+=run;saved.Click+=run;recover.Click+=run;rollback.Click+=run;
+        menu.Items.Add("Quit and stop sessions",null,async delegate {
+            if(!media.Enabled){MessageBox.Show("Wait for the Acer check to finish.");return;}
+            if(!test.Enabled){MessageBox.Show("Close the T3 OS console or wait for the test to finish before quitting.");return;}
+            if(MessageBox.Show("Stop all running Station sessions and exit?","Navi",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            try {await Task.Run(()=>Call(Json().Serialize(new {op="station_exit", @params=new {confirm=true}}),5000));}
+            catch(Exception ex){MessageBox.Show(ex.Message);}
+            quitting=true;Close();
+        });
+        tray=new NotifyIcon{Text="Navi Station",Icon=SystemIcons.Application,ContextMenuStrip=menu,Visible=true};
+        tray.DoubleClick+=restore;
+        FormClosing+=(o,e)=>{if(!quitting && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
+        FormClosed+=delegate {ReleaseAcerSession();tray.Dispose();};
+    }
+    public Station(){
+        Text="Navi Station"; Width=1240; Height=810; MinimumSize=new Size(750,500);
+        BackColor=Color.FromArgb(8,14,25);
+        if(Test){Opacity=0;ShowInTaskbar=false;}
+        Controls.Add(browser);
+        VisibleChanged+=delegate{if(!Visible)HaltVoice();};
+        FormClosed+=delegate{ReleaseVoice();};
+        Shown+=async delegate {
+            try {
+                if(Test && Environment.GetEnvironmentVariable("NAVI_ACER_TEST")=="1"){
+                    await CheckAcer(false);
+                    await CheckAcer(true);
+                    var holder=acerSession;
+                    holder.StandardInput.Close();
+                    if(!holder.WaitForExit(8000) || holder.ExitCode!=0)throw new IOException("Debian session did not end cleanly");
+                    holder.Dispose();
+                    acerSession=null;
+                    Close();
+                    return;
+                }
+                await Start();
+            }catch(Exception e){ReleaseAcerSession();Fail(e.ToString());}
+        };
+    }
+    void Fail(string msg){
+        Directory.CreateDirectory(Home);
+        File.WriteAllText(Path.Combine(Home,"host-error.log"),msg);
+        Environment.ExitCode=1;
+        if(!Test) MessageBox.Show(msg,"Navi Station",MessageBoxButtons.OK,MessageBoxIcon.Error);
+        Close();
+    }
+    static string Call(string req,int timeout){
+        var parts=File.ReadAllLines(Path.Combine(Runtime,"station.sock"));
+        if(parts.Length!=3 || parts[0]!="NAVI-WIN-IPC-V1" || !parts[1].StartsWith("127.0.0.1:") || parts[2].Length!=64)
+            throw new IOException("Invalid station endpoint");
+        using(var client=new TcpClient()){
+            client.ReceiveTimeout=timeout;client.SendTimeout=4000;
+            client.Connect(System.Net.IPAddress.Loopback,int.Parse(parts[1].Substring(10)));
+            using(var stream=client.GetStream()){
+                byte[] msg=Utf8.GetBytes("AUTH "+parts[2]+"\n"+req+"\n");
+                stream.Write(msg,0,msg.Length);
+                using(var mem=new MemoryStream()){
+                    byte[] b=new byte[16384];int count;
+                    while((count=stream.Read(b,0,b.Length))>0){
+                        if(mem.Length+count>8388608)throw new IOException("Reply too large");
+                        int n=Array.IndexOf(b,(byte)10,0,count);
+                        mem.Write(b,0,n<0?count:n);
+                        if(n>=0)return Utf8.GetString(mem.ToArray());
+                    }
+                    throw new IOException("No reply");
+                }
+            }
+        }
+    }
+    static string Resources(object values,string operation){
+        var info=new ProcessStartInfo(Path.Combine(Root,"navi-vm.exe"),
+            values==null?operation:"settings --resources -"){
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Root,
+            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        using(var child=Process.Start(info)){
+            if(values!=null)child.StandardInput.Write(Json().Serialize(values));
+            child.StandardInput.Close();
+            var output=child.StandardOutput.ReadToEndAsync();
+            var errors=child.StandardError.ReadToEndAsync();
+            if(!child.WaitForExit(12000))throw new IOException("VM settings timed out");
+            if(child.ExitCode!=0)throw new IOException(errors.Result);
+            return Json().Serialize(new {ok=true,result=Json().DeserializeObject(output.Result)});
+        }
+    }
+    async Task Start(){
+        Directory.CreateDirectory(Home);
+        var psi=new ProcessStartInfo(Path.Combine(Root,"navid.exe"),"serve"){
+            WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true};
+        psi.EnvironmentVariables["NAVI_APP_DIR"]=AppDir;
+        psi.EnvironmentVariables["NAVI_RUNTIME_DIR"]=Runtime;
+        psi.EnvironmentVariables["NAVI_DATA_DIR"]=Path.Combine(Home,"data");
+        bool connected=false;
+        for(int i=0;i<70;i++){
+            try {
+                var ping=await Task.Run(()=>Call("{\"op\":\"ping\"}",1200));
+                if((bool)Json().Deserialize<Dictionary<string,object>>(ping)["ok"]){connected=true;break;}
+            }catch(Exception){}
+            if(i==0 && !Test)Process.Start(psi);
+            await Task.Delay(120);
+        }
+        if(!connected)throw new IOException("Cannot reach Navi Station");
+        var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Home,"WebView2"));
+        await browser.EnsureCoreWebView2Async(env);
+        var core=browser.CoreWebView2;
+        core.Settings.AreDevToolsEnabled=false;
+        core.Settings.AreHostObjectsAllowed=false;
+        core.Settings.AreDefaultContextMenusEnabled=false;
+        core.Settings.IsStatusBarEnabled=false;
+        core.SetVirtualHostNameToFolderMapping("station.navi.invalid",Path.Combine(AppDir,"ui"),CoreWebView2HostResourceAccessKind.Deny);
+        core.NavigationStarting+=(o,e)=>{if(e.Uri!=Page)e.Cancel=true;else revision++;};
+        core.NewWindowRequested+=(o,e)=>{e.Handled=true;};
+        core.PermissionRequested+=(o,e)=>{e.State=CoreWebView2PermissionState.Deny;};
+        core.WebMessageReceived+=Message;
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Root,"bridge.js")));
+        if(!Test)SetupTray();
+        core.Navigate(Page);
+        if(Test){
+            for(int i=0;i<80;i++){
+                await Task.Delay(200);
+                if(!received)continue;
+                var check=await core.ExecuteScriptAsync("({host:!!window.navi,scene:!!window.naviScene,ready:!document.body.classList.contains('booting'),status:!!snapshot})");
+                File.WriteAllText(Path.Combine(Home,"check.json"),check);
+                if(i>12 && check.Contains("\"scene\":true") && check.Contains("\"ready\":true") && check.Contains("\"status\":true")){
+                    using(var stream=File.Create(Path.Combine(Home,"station.png")))
+                        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+                    var draft=await core.ExecuteScriptAsync("(()=>{const f=commandInput(),previous=f.value; f.value='Existing';window.dispatchEvent(new CustomEvent('navi-dictation',{detail:{text:'test draft'}}));const ok=windowsSpeech&&f.value==='Existing test draft'&&!dictating&&!readAloud;f.value=previous;f.dispatchEvent(new Event('input',{bubbles:true}));return ok})()");
+                    if(draft!="true"){Fail("Windows voice draft did not round trip");return;}
+                    await core.ExecuteScriptAsync("document.getElementById('settings-button').click()");
+                    for(int n=0;n<40;n++){
+                        await Task.Delay(150);
+                        var state=await core.ExecuteScriptAsync("document.getElementById('vm-check').textContent");
+                        if(!state.Contains("logical processors"))continue;
+                        File.WriteAllText(Path.Combine(Home,"settings-check.json"),state);
+                        using(var ss=File.Create(Path.Combine(Home,"settings.png")))
+                            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,ss);
+                        if (Environment.GetEnvironmentVariable("NAVI_VM_ROOT") == Path.Combine(Home,"vm")) {
+                            await core.ExecuteScriptAsync("document.getElementById('vm-dynamic').checked=false;document.getElementById('vm-ram').value='4';document.getElementById('vm-cpu').value='7';document.getElementById('vm-gpu').value='AMD';document.getElementById('vm-save').click()");
+                            for(int t=0;t<40;t++){
+                                await Task.Delay(150);
+                                var result=await core.ExecuteScriptAsync("document.getElementById('vm-message').textContent");
+                                if(!result.Contains("settings saved"))continue;
+                                File.WriteAllText(Path.Combine(Home,"save.json"),result);
+                                await core.ExecuteScriptAsync("document.getElementById('vm-details').open=true");
+                                foreach(string expected in new[]{"Accepting jobs","New jobs paused","Accepting jobs"}){
+                                    bool found=false;
+                                    for(int step=0;step<35;step++){
+                                        await Task.Delay(160);
+                                        var label=await core.ExecuteScriptAsync("document.getElementById('vm-pause').disabled?'':document.getElementById('vm-state').textContent");
+                                        if(label.Contains(expected)){found=true;break;}
+                                    }
+                                    if(!found){Fail("VM dashboard state missing: "+expected);return;}
+                                    if(expected=="Accepting jobs" && File.Exists(Path.Combine(Home,"paused.json")))break;
+                                    await core.ExecuteScriptAsync("document.getElementById('vm-pause').click()");
+                                    if(expected=="New jobs paused")File.WriteAllText(Path.Combine(Home,"paused.json"),"true");
+                                }
+                                var linked=await core.ExecuteScriptAsync("(()=>{const box=id=>document.querySelector('[data-id='+id+'] .project-progress-link');if(!box('codex')||box('codex').checked||!box('claude').checked||!box('opencode').checked)return false;box('codex').click();box('claude').click();document.getElementById('settings-form').requestSubmit();return true;})()");
+                                if(linked!="true"){Fail("Missing agent progress controls");return;}
+                                for(int pass=0;pass<40;pass++){
+                                    await Task.Delay(150);
+                                    if(await core.ExecuteScriptAsync("document.getElementById('settings-dialog').open")=="false"){
+                                        Close();return;
+                                    }
+                                }
+                                Fail("Agent settings did not save");return;
+                            }
+                            Fail("Save settings failed");return;
+                        }
+                        Close();return;
+                    }
+                    Fail("Could not load VM settings");return;
+                }
+            }
+            Fail("No live station status within 16 seconds");
+        }
+    }
+    async void Message(object sender,CoreWebView2WebMessageReceivedEventArgs e){
+        if(e.Source!=Page || browser.CoreWebView2.Source!=Page)return;
+        int page=revision;
+        object ticket=null;
+        var json=Json();
+        try{
+            var m=json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
+            var kind=(string)m["type"];
+            m.TryGetValue("ticket",out ticket);
+            string payload;
+            if(kind=="rpc"){
+                var req=(Dictionary<string,object>)m["request"];
+                var op=(string)req["op"];
+                if(pending>=34 || (pending>=32 && op!="cancel" && op!="session_interrupt"))
+                    throw new IOException("Too many requests");
+                string body=json.Serialize(req);
+                pending++;
+                try {
+                    if(op=="windows_dictate" || op=="windows_speak" || op=="windows_speech_cancel" || op=="windows_speech_finish"){
+                        var options=req["params"] as Dictionary<string,object>;
+                        string text=op=="windows_speak"?(string)options["text"]:"";
+                        payload=SpeechCommand(op,text);
+                        if(payload=="{}")payload="{\"ok\":true,\"result\":{}}";
+                    }else if(op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume"){
+                        object values=op=="windows_vm_save"?req["params"]:null;
+                        if(op=="windows_vm_save" && values==null)throw new IOException("Missing VM settings");
+                        string operation=op.Substring("windows_vm_".Length);
+                        payload=await Task.Run(()=>Resources(values,operation));
+                    }else payload=await Task.Run(()=>Call(body,op=="command"?1830000:45000));
+                }
+                finally{pending--;}
+                if(op=="status")received=true;
+            }else if(kind=="pick-folder"){
+                using(var dialog=new FolderBrowserDialog()){
+                    var path=dialog.ShowDialog(this)==DialogResult.OK?dialog.SelectedPath:null;
+                    payload=json.Serialize(new {ok=true,result=new {path=path}});
+                }
+            }else if(kind=="fullscreen"){
+                bool on=FormBorderStyle==FormBorderStyle.None;
+                var mode=m.ContainsKey("mode")?(string)m["mode"]:"toggle";
+                bool full=mode=="on" || (mode!="off" && !on);
+                WindowState=FormWindowState.Normal;
+                FormBorderStyle=full?FormBorderStyle.None:FormBorderStyle.Sizable;
+                if(full)WindowState=FormWindowState.Maximized;
+                return;
+            }else if(kind=="extension-folder"){
+                Process.Start("explorer.exe","\""+Path.Combine(AppDir,"chromium")+"\"");return;
+            }else if(kind=="reload"){browser.Reload();return;}
+            else return;
+            if(page==revision && !IsDisposed)
+                browser.CoreWebView2.PostWebMessageAsJson("{\"ticket\":"+json.Serialize(ticket)+",\"payload\":"+payload+"}");
+        }catch(Exception ex){
+            if(!IsDisposed && page==revision)browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(new {ticket=ticket,payload=new {ok=false,error=ex.Message}}));
+        }
+    }
+    [STAThread] static void Main(){
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        if(Test && Environment.GetEnvironmentVariable("NAVI_SPEECH_TEST")=="1"){
+            try{SpeechTest();}catch(Exception ex){Directory.CreateDirectory(Home);File.WriteAllText(Path.Combine(Home,"speech-error.log"),ex.ToString());Environment.ExitCode=1;}
+            return;
+        }
+        if(Test && Environment.GetEnvironmentVariable("NAVI_PRIVATE_TEST")=="1"){
+            try{PrivateStation.Smoke();}catch(Exception ex){Directory.CreateDirectory(Home);File.WriteAllText(Path.Combine(Home,"private-error.log"),ex.ToString());Environment.ExitCode=1;}
+            return;
+        }
+        if(!Test){
+            var scope=PrivateStation.Choose();
+            if(scope==DialogResult.Yes){PrivateStation.Open();return;}
+            if(scope!=DialogResult.No)return;
+        }
+        Application.Run(new Station());
+    }
+}

@@ -1,0 +1,57 @@
+# Windows engineering notes
+
+The workspace is a tracked snapshot of the Fedora navi-next branch at 4fab9e7d7 with local Windows work merged in. The original GitHub main branch lacks the full T3 implementation. The original Linux guest and controller remain separate from Windows host tools.
+
+## Build the tested x64 preview
+
+Use Windows PowerShell, stable Rust with x86_64-pc-windows-gnullvm, LLVM MinGW tools on PATH, CMake, NASM, Python 3.11 and the x64 .NET Framework compiler. Extract Microsoft.Web.WebView2 1.0.3537.50 into a directory and provide that directory as $sdk. Supply absolute directories containing the verified Windows QEMU binaries and share folder, the llama.cpp Vulkan binaries, and the original Mini kernel and base.cpio. You can point the latter three paths at the matching extracted preview folders.
+
+    $env:CC='clang'
+    $env:CXX='clang++'
+    $env:AR='llvm-ar'
+    $env:CARGO_PROFILE_DEV_DEBUG='0'
+    $env:CARGO_INCREMENTAL='0'
+    cargo build --locked -p navid -p navi-vm -p anu-bot
+    .\windows\package.ps1 -Sdk $sdk -Destination $dest -Qemu $qemu -Llama $llama -Mini $mini
+    cargo test --locked -p navid --bin navid
+    cargo test --locked -p navi-vm --lib
+    $env:NAVI_TEST_PACKAGE=$dest
+    python windows/host_test.py
+    python windows/package_test.py
+    python windows/browser_test.py
+    node windows/extension_test.js
+    python windows/connect_test.py
+    python windows/lifecycle_test.py
+    python windows/queue_test.py --t3
+    python windows/session_test.py
+
+Use a clean non-elevated test account without custom NAVI_* overrides. The tests create a disposable host profile, launch a hidden WebView2, run reviewed calculations in Mini and PowerShell, and close the test processes. The host test retains screenshots in its temporary profile. Tests do not use personal provider logins.
+
+## Evidence and outstanding work
+
+- The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.
+- 76 Station unit tests and 10 VM library tests passed. ConPTY was exercised with a real PowerShell process. The launcher uses CreateNoWindow without redirecting standard handles. Redirected handles caused an immediate PowerShell exit during diagnosis.
+- The RTX 4050 and AMD Radeon each completed a separate host GGUF prompt with the selected Vulkan backend. The controller sends prompts via a one-use local pipe. No inference traffic goes to the T3 guest. No model is packaged.
+- The separate Mini WHPX boot probe completed with register warnings. QEMU device enumeration did not list virtio-mem or virtio-vsock. T3 defaults must remain gated until guest setup, authenticated transport, resource policy, immutable base, overlay recovery and isolation are qualified. Do not forward a T3 command to Mini.
+- The read-only Acer base booted on Windows WHPX with CPU max and an offline browser job completed over mutually authenticated virtio-serial. The default CPU produced a guest browser illegal instruction. The installer and full-size profile remain unqualified. Do not boot or convert an original disk in place. The device also had insufficient free storage on the mounted volumes for the 64 GiB T3 preflight.
+- Platform work still includes WSLg private browsing with live grants, local voice, the browser extension, Connect and provider integrations, live project progress, queue parity, installer signing, migration and rollback, sleep, failure and endurance tests. This is a partial Windows port. The entire workspace and Linux regression suite have not been qualified.
+
+## Optional T3 diagnostic build
+
+Build navi-vm on Linux using cargo build --locked -p navi-vm and copy the binary to a staging directory as navi-vm-linux. Install pycdlib==1.14.0 into its iso-lib subdirectory using pip --target. Pass the absolute staging path to package.ps1 as -T3. Test the packaged host with python windows/transport_test.py and the commands in README.md. The Acer-specific layer contains private filesystem blocks. Keep it local. It adds the tracked 91-navi-worker.rules file under /etc/udev/rules.d on a disposable derivative of the original guest. No changes are required in the original guest disk.
+
+## Private workspace and GPU acceptance
+
+The private workspace uses the same navid source compiled on Linux and the original Linux workspace scripts. On a fresh Debian 13 WSL2 system with the GTK3, X11 and Firefox runtime dependencies, run bash windows/install-sandbox.sh /absolute/path/to/linux/navid as Debian root. It refuses to overwrite the profile or an existing account. This PC was provisioned manually using the equivalent extracted Debian tools. The install script itself has only been syntax checked. The Windows helper drops groups and changes to UID and GID 61041 before running packaged Python. Profile and browser data stay on ext4. To retain them during rollback, leave /var/lib/navi-windows in place.
+
+Use the Linux test scripts windows/sandbox_test.py and windows/display_test.py with the same setpriv and clean environment as PrivateStation.cs. The first checks separation between two real profiles and rejects a terminal action. The second directs Xephyr to an isolated Xvfb display with empty peer lists. It verifies a mapped private window and revocation on station stop. The display test needs Xvfb. The private Station launcher smoke test uses NAVI_HOST_TEST=1, NAVI_PRIVATE_TEST=1 and a temporary NAVI_WINDOWS_HOME.
+
+Run python -B windows/agent_test.py with NAVI_TEST_PACKAGE pointing to the extracted package and a trusted PATH. It creates two disposable projects, verifies the scoped progress protocol and launches locally detected executables with version arguments. It checks Codex configuration with a local mcp get command if available. No model invocation is required. The WebView2 host test verifies project link controls against the saved profiles.
+
+Run python -B windows/acer_test.py for simulated attachment and mount checks. Add --live to check the real attached partition without changing its mount. For the hidden Station media test, set NAVI_HOST_TEST=1, NAVI_ACER_TEST=1 and a disposable NAVI_WINDOWS_HOME. It verifies the current mount and starts and stops a Debian session without requesting elevation. Run python -B windows/acer_mount_test.py with a verified existing Acer mount to test the original mount code in a private Debian mount namespace. It releases only the private clone and checks the host mount ID, source and options before and after. Windows elevation and attachment from a physically detached drive require a separate hardware test.
+
+Run python -B windows/console_disk_test.py with NAVI_TEST_PACKAGE set to test copy, rollback, recovery, corruption and space admission on a disposable synthetic base. Run python -B windows/console_test.py --persistent with the real mounted Acer disk to test two guest boots and shutdown events against one private disposable saved profile. Combine --persistent --crash to interrupt the test controller at window creation, recover from the pending overlay and compare the archived file to its original hash.
+
+For the machine-local T3 login console use python -B windows/console_test.py with NAVI_TEST_PACKAGE set and the Acer mounted. Set NAVI_SMALL_CONSOLE=1 for diagnostic sizing. The default test starts the packaged CLI on a private test desktop and verifies the actual SDL window, admission and cleanup. With --keyboard it runs the same Python controller with a temporary monitor observer, checks the known login prompt pixels and verifies typed characters without sending Enter. With --crash it terminates only the disposable test controller and checks that its QEMU window disappears and its lock is released. The test desktop is never switched into view.
+
+Run python -B windows/graphics_test.py NVIDIA or AMD with NAVI_TEST_PACKAGE set. Each test uses an ephemeral profile, requests three vCPUs, checks the guest renderer and pixel, and verifies registry restoration and cleanup. The private secondary overlay adds guest/virtual-render.conf under /etc/systemd/system/navi-worker.service.d in addition to the serial port rule. The two private layers are pinned to the local disk and excluded from both archives.

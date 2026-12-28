@@ -1,0 +1,2 @@
+# Only the Navi guest worker can read or write the named point-to-point port.
+SUBSYSTEM=="virtio-ports", ATTR{name}=="org.navi.worker", GROUP="naviworker", MODE="0660", SYMLINK+="virtio-ports/org.navi.worker"

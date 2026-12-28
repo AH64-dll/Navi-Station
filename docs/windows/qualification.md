@@ -1,0 +1,42 @@
+# Navi Windows preview qualification
+
+**Local preview only. Keep the existing installation.** Windows build 26200, 24 GiB installed, 12 logical processors. Local integration snapshot b713b4d. Windows hosts Station and the VM. T3 OS runs inside the guest. Debian WSL2 provides drive access and the separate Sandbox.
+
+## Acer and recovery
+
+Acer SSD SA100 240GB is connected. Windows reported Disk 1 Offline while Debian reported /dev/sde1 mounted read-only at /mnt/wsl/acer with journal replay disabled. Device numbers can change. Do not initialize, format or force the disk online. The original base.qcow2 has 15,634,137,088 bytes. Full SHA-256 matched before and after testing.
+
+    f1edde95de34cf72ab4872e29ad47ddf65ed5eb40606e5b8d9a387453d27377c
+
+From the repository root run python -I windows/acer.py after connecting and mounting the disk. Add --full for the complete hash. The quick check passed using both partition identifiers, mount options, image header and size. The full image was independently hashed. Default and full checks leave the mount unchanged. To reconnect use Acer SSD → Connect Acer read-only from Station. The optional --connect command requests a read-only Debian mount. Windows may ask for elevation for the WSL bare disk attachment.
+
+The new checker verified the complete original hash. A private mount namespace test remounted the actual Acer partition and verified that the host mount ID, source and options remained unchanged. Station verified the mount and released its own Debian process. A T3 assignment completed with identity checks enabled. Windows attachment after physical removal and the elevation prompt were simulated only. Leave the drive attached during work.
+
+## Results
+
+| Area | Observed result | Still open |
+| --- | --- | --- |
+| Station | WebView2 scene, daemon status, Settings persistence, pause and resume passed. PowerShell terminal input, resize, output and shutdown passed. | Long sessions, accessibility, multiple displays, reconnect and recovery |
+| T3 OS | Original base with separate compatibility and scratch layers booted under WHPX. Authenticated offline browser job returned the expected image. | Sustained jobs, sleep and drive loss |
+| Temporary T3 console | Original base booted with an isolated SDL login window, 4 vCPUs and 1280 MiB. The guest login prompt matched the earlier capture. Two keyboard events produced a guest echo without Enter. Pause, duplicate refusal, stale stop refusal, targeted shutdown and overlay cleanup passed. Killing the disposable controller closed QEMU and released the lock. | Authenticated login, desktop software, in-guest file editing and standard-size interactive testing remain open. |
+| Saved T3 console | Two 1280 MiB WHPX boots used one disposable profile. First validated disk measured 34,603,008 bytes. The next boot copied it and produced a different validated disk. A forced controller exit during startup left a pending disk. Recovery preserved the interrupted file byte for byte and completed a new boot and save. Synthetic QCOW2 tests covered exact copies, corruption, rollback, wrong base and low space. | Guest login and user file checks, interruption during active writes, and a physical power failure remain untested. |
+| Dynamic allocation | Standard WHPX T3 browser ran with 12 vCPUs and 5632 MiB. Auto selected Radeon. Guest acknowledged 5568 then 5632 MiB on request. Fixed mode ran with 3 vCPUs, 4096 MiB and RTX 4050. WebView2 saved all four settings and the CLI read them back. | Allocations above 8 GiB were tested in policy code only. Natural pressure recovery and physical page reclamation remain unverified. |
+| Graphics | Guest offscreen GLES pixel readback passed through VirGL and ANGLE on Radeon 32.0.22029.9039 and RTX 4050 32.0.16.2114. Auto selected Radeon. Local Windows inference ran on both. | Browser acceleration, CUDA, direct GPU assignment and sustained performance are unverified. WHPX and graphics warnings warrant further testing. |
+| Sandbox | Six namespace checks, separate persistent profile, denied host access, isolated offline Firefox display and shutdown passed. | Live WSLg, network grants, account sign-in and clean installation |
+| Mini | Both TCG slots returned results. Stale stop, cancellation, pause and cleanup passed. | Concurrent pressure and crash recovery |
+| Assignments | Mini calculation and T3 browser dispatch, duplicate rejection, project sync, inbox and budget tests passed with disposable data. | Autonomous scheduling, provider limits with actual accounts and interrupted delivery |
+| Windows agents | ConPTY version launches passed for Codex 0.179.0, Claude Code 2.1.358, OpenCode 2.6.7, Antigravity 1.5.20 and a custom Python 3.11.9 profile. An unregistered directory was rejected. | Pi absent. Account sign-in, live inference, approval prompts and resume remain unverified. |
+| Project links | The packaged MCP process read and wrote scoped progress and tasks, rejected invalid data and refused a second project. Codex read the intended per-launch project ID. WebView2 saved profile link choices. All 77 Station Rust tests passed, including Claude and OpenCode configuration checks. | Actual model-driven calls through each provider and independently configured external servers remain untested. |
+| Browser | Native host framing and rejection tests passed. Simulated browser APIs verified explicit attachment and revocation. | Real extension installation and permission dialogs |
+| Speech and Connect | Synthetic speech round trip, draft insertion, loopback setup, assets, token and singleton checks passed. | Physical microphone, playback, device changes and live integrations |
+| Migration | Verified the Fedora snapshot, scratch restore, Windows daemon reload and unchanged source hashes. One project, 8 aspects, 17 tasks, 48 signals and 14 daily records matched. A synthetic WAL test also passed. | Live cutover, provider sign-in and interactive editing |
+| Release | Extracted preview smoke tests passed. All 474 manifest entries matched. Both ZIPs passed CRC checks. | Clean-machine MSVC build, remote CI, signing, live cutover, upgrades and endurance testing |
+
+[Dynamic receipt](T3-Dynamic-Receipt.json) and [fixed receipt](T3-Fixed-Receipt.json) document standard browser runs. The standard console and browser minimum is now 4 GiB plus 4 GiB Windows reserve and 512 MiB overhead. The console offers temporary and saved offline text sessions. During testing the virtual power button timed out. Saved-mode stop sends the guest restart shortcut and intercepts the restart. Use the tray shutdown action and wait for save confirmation. It boots without a worker layer, agent channel or network adapter. The login test used a private test desktop and a temporary screen observer. The initial fixed attempt was refused during low memory. A subsequent run timed out across an interruption. A fresh run completed. QEMU emitted a MADV_WILLNEED warning during balloon deflation. Guest memory targets alone cannot establish host RAM savings.
+
+The earlier AMD, NVIDIA and Auto receipts record individual diagnostic runs. Their durations do not establish comparative performance. The private machine-local compatibility layers, original disk and Sandbox runtime are external dependencies. The Windows package alone cannot reproduce this environment on another PC.
+
+
+## Local state
+
+Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

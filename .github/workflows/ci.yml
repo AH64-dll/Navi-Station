@@ -1,0 +1,45 @@
+name: Navi Linux
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: navi-linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - name: Rebuild Connect, station and browser assets
+        run: |
+          for dir in apps/navi services/browser-driver web; do
+            npm ci --prefix "$dir" --ignore-scripts --no-audit --no-fund
+          done
+          node apps/navi/scripts/bundle.mjs
+          npm --prefix web run typecheck
+          npm --prefix web run build
+          npm --prefix services/browser-driver run build
+          git diff --exit-code -- apps/navi/browser apps/navi/ui/scene.bundle.js web/dist
+      - name: VM browser and ISO test dependencies
+        run: |
+          python3 -m pip install pycdlib
+          mkdir -m 700 "$RUNNER_TEMP/navi-bin"
+          bash crates/navi-vm/guest/install-blood.sh "$RUNNER_TEMP/navi-bin/blood-browser"
+          echo "$RUNNER_TEMP/navi-bin" >> "$GITHUB_PATH"
+          BLOOD_BROWSER_BIN="$RUNNER_TEMP/navi-bin/blood-browser" npm --prefix services/browser-driver test
+      - name: Locked Rust build and tests
+        run: |
+          cargo build --locked --workspace
+          cargo test --locked --workspace --no-fail-fast -- --include-ignored
+          PYTHONPATH=crates/navi-vm/python NAVI_VM_BINARY="$PWD/target/debug/navi-vm" python3 -B -m unittest discover -s crates/navi-vm/tests
+      - name: Station and secure relay
+        run: sh scripts/qa-navi/verify-merged.sh

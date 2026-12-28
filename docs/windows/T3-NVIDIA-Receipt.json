@@ -1,0 +1,48 @@
+{
+  "generation": "042f373fab3740b9a20d6e7b46a45aff",
+  "accelerator": "whpx",
+  "cpus": 3,
+  "memory_mib": 1280,
+  "diagnostic": true,
+  "changes": [],
+  "sha256": "15fa982aa6856d0dfa5f0af886e740d240d872c08e7487beff46d7d980cceb74",
+  "job": {
+    "history": [
+      {
+        "at": "2026-12-27T17:37:30.16Z",
+        "from": null,
+        "note": "submitted",
+        "to": "queued"
+      },
+      {
+        "at": "2026-12-27T17:37:30.16Z",
+        "from": "queued",
+        "note": "connecting",
+        "to": "starting"
+      },
+      {
+        "at": "2026-12-27T17:37:30.161Z",
+        "from": "starting",
+        "note": "worker started",
+        "to": "running"
+      },
+      {
+        "at": "2026-12-27T17:38:03.098Z",
+        "from": "running",
+        "note": "received",
+        "to": "verifying"
+      },
+      {
+        "at": "2026-12-27T17:38:03.201Z",
+        "from": "verifying",
+        "note": "artifact saved",
+        "to": "completed"
+      }
+    ],
+    "id": "offline-browser",
+    "state": "completed"
+  },
+  "graphics": "DRM ['virtio-pci'] ['renderD128']\nrender node opened\nGBM ready\nEGL ready\nrenderer b'virgl (ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0...)'\npixel [0, 255, 0, 255]",
+  "preference": "NVIDIA",
+  "graphics_verified": true
+}
