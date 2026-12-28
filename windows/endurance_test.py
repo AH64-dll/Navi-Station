@@ -21,6 +21,8 @@ import tuning
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--runs", type=int, default=5)
 parser.add_argument("--graphics", action="store_true")
+parser.add_argument("--wait", type=float, default=0, metavar="MINUTES",
+                    help="Wait this long before each run while other programs hold the memory")
 parser.add_argument("--report", type=Path)
 opts = parser.parse_args()
 
@@ -50,6 +52,9 @@ with tempfile.TemporaryDirectory(prefix="Navi endurance ") as tmp:
         command.append("--graphics")
     initial = tuning.windows_memory()[0]
     for number in range(opts.runs):
+        deadline = time.monotonic() + opts.wait * 60
+        while min(tuning.windows_memory()) < 9216 and time.monotonic() < deadline:
+            time.sleep(5)
         start = time.monotonic()
         out = subprocess.run(command, env=env, capture_output=True, timeout=300)
         elapsed = round(time.monotonic() - start, 1)
@@ -68,7 +73,8 @@ times = sorted(row["seconds"] for row in rows)
 report = dict(runs=len(rows), graphics=opts.graphics, median_seconds=statistics.median(times),
               slowest_seconds=times[-1], start_free_mib=initial, end_free_mib=rows[-1]["free_mib"],
               rows=rows)
-assert report["end_free_mib"] >= initial - 1536, "Host memory did not recover"
+# With --wait other programs are expected to change free memory between runs.
+assert opts.wait or report["end_free_mib"] >= initial - 1536, "Host memory did not recover"
 if opts.report:
     opts.report.write_text(json.dumps(report, indent=2) + "\n")
 print(json.dumps({k: v for k, v in report.items() if k != "rows"}))
