@@ -765,6 +765,54 @@ pub fn discover(name: &str, launch_dirs: &[String], shell_hit: Option<&str>) -> 
     }
 }
 
+/// First number in a version line such as `opencode v2.6.7`.
+fn major_version(line: &str) -> Option<u32> {
+    let start = line.find(|c: char| c.is_ascii_digit())?;
+    line[start..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// Major version of an executable, probed once per file revision.
+fn probed_major(exe: &str) -> Option<u32> {
+    type Key = (String, Option<std::time::SystemTime>);
+    static SEEN: std::sync::Mutex<BTreeMap<Key, u32>> = std::sync::Mutex::new(BTreeMap::new());
+    let modified = std::fs::metadata(exe).and_then(|meta| meta.modified()).ok();
+    let key = (exe.to_string(), modified);
+    if let Some(major) = SEEN.lock().unwrap().get(&key) {
+        return Some(*major);
+    }
+    let mut command = Command::new(exe);
+    command.arg("--version").stdin(Stdio::null()).stderr(Stdio::null());
+    platform::configure_background_command(&mut command);
+    let out = run_timeout(&mut command, Duration::from_secs(4)).ok()?;
+    let major = major_version(String::from_utf8_lossy(&out.stdout).lines().next()?)?;
+    SEEN.lock().unwrap().insert(key, major);
+    Some(major)
+}
+
+/// OpenCode 2 attaches to a shared background server that never sees the
+/// per-launch configuration carrying Navi's project tools. Give linked
+/// launches a private server unless the profile already chose one.
+pub fn isolate_linked_opencode(argv: &mut Vec<String>) {
+    if let Some(position) = private_server_position(argv)
+        && probed_major(&argv[0]).is_some_and(|major| major >= 2)
+    {
+        argv.insert(position, "--standalone".to_string());
+    }
+}
+
+fn private_server_position(argv: &[String]) -> Option<usize> {
+    let chosen = argv.iter().skip(1).any(|arg| {
+        matches!(arg.split('=').next(), Some("--standalone" | "--server"))
+    });
+    match argv.get(1).map(String::as_str) {
+        _ if chosen || argv.is_empty() => None,
+        Some("run") => Some(2),
+        // Other subcommands manage OpenCode itself and need no project tools.
+        Some(first) if !first.starts_with('-') => None,
+        _ => Some(1),
+    }
+}
+
 /// `$SHELL -lc 'command -v …'` on Unix, or `where.exe` on Windows.
 pub fn shell_lookup(names: &[&str]) -> BTreeMap<String, String> {
     #[cfg(unix)]
@@ -1215,6 +1263,20 @@ mod tests {
             ["oc", "run", "--session", "ses_example", "--format", "json", "hello"]);
         assert_eq!(launch_spec("opencode", "oc", &args, &Resume::Last, None).argv,
             ["oc", "run", "--continue", "--format", "json", "hello"]);
+        let owned = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for (argv, position) in [
+            (&["oc"][..], Some(1)),
+            (&["oc", "--session", "ses_1"][..], Some(1)),
+            (&["oc", "run", "--format", "json", "hello"][..], Some(2)),
+            (&["oc", "run", "--standalone", "hello"][..], None),
+            (&["oc", "--server=http://127.0.0.1:1"][..], None),
+            (&["oc", "mcp", "list"][..], None),
+        ] {
+            assert_eq!(private_server_position(&owned(argv)), position, "{argv:?}");
+        }
+        for (line, major) in [("opencode v2.6.7", Some(2)), ("1.14.0", Some(1)), ("dev", None)] {
+            assert_eq!(major_version(line), major);
+        }
         assert_eq!(launch_spec("opencode", "oc", &[], &id, None).argv,
             ["oc", "--session", "ses_example"]);
     }

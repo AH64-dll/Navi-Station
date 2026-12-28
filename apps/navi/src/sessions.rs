@@ -1050,6 +1050,9 @@ impl App {
                 link_env.insert("NAVI_PROJECT_ID".to_string(), project.to_string());
             }
             let registration = link::registration(adapter, &exe, &link_env, &env);
+            if adapter == "opencode" && registration.env.contains_key("OPENCODE_CONFIG_CONTENT") {
+                adapters::isolate_linked_opencode(&mut argv);
+            }
             for (offset, arg) in registration.argv.into_iter().enumerate() {
                 argv.insert(1 + offset, arg);
             }
