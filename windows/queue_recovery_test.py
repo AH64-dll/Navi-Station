@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -23,6 +24,12 @@ def rpc(op, **params):
     reply = call("rpc", json.dumps(dict(op=op, params=params)))
     assert reply["ok"], reply.get("error")
     return reply["result"]
+
+
+def rejected(*args):
+    result = subprocess.run([exe, "vm", *args], env=env, capture_output=True, timeout=15)
+    assert result.returncode != 0, args
+    return result.stderr
 
 
 @contextmanager
@@ -87,3 +94,38 @@ with tempfile.TemporaryDirectory() as tmp:
         assert call("vm", "sync-pending") == {"delivered": [], "pending_in_batch": []}
         assert call("vm", "queue", "--task", tid)["state"] == "completed"
     print("Single claim, offline completion, restart delivery and durable acknowledgement passed")
+
+    with station():
+        tid = call("vm", "enqueue", "--kind", "python", "--project-id", pid,
+                   data="import time; time.sleep(30)")["id"]
+        command = ["dispatch", "--slot", "1", "--confirm", "--task", tid]
+        marker = root / "mini-1.active"
+        controller = subprocess.Popen(
+            [sys.executable, "-I", "-B", pkg / "t3/windows_queue.py", *command],
+            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
+        )
+        try:
+            for _ in range(150):
+                assert controller.poll() is None
+                if marker.is_file() and marker.stat().st_size == 32:
+                    break
+                time.sleep(.1)
+            generation = marker.read_text()
+            recovery = ["queue", "--task", tid, "--recover-generation", generation]
+            assert b"Controller busy" in rejected(*recovery, "--confirm")
+            assert call("vm", "queue", "--task", tid)["state"] == "claimed"
+            assert controller.poll() is None
+        finally:
+            controller.kill()
+            controller.communicate(timeout=15)
+        rejected(*recovery)
+        rejected(*recovery[:-1], "0" * 32, "--confirm")
+        assert call("vm", "queue", "--task", tid)["state"] == "claimed"
+        receipt = call("vm", *recovery, "--confirm")
+        assert receipt["state"] == "review" and receipt["generation"] == generation
+        assert receipt["station"]["task_id"] == "tsk-vm-" + tid
+        assert not marker.exists()
+        assert call("vm", "queue", "--task", tid)["goal"] is None
+        rejected(*recovery, "--confirm")
+        rejected(*command)
+        print("Live recovery refusal, controller interruption, generation check and no replay passed")

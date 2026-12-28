@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(os.environ["NAVI_TEST_PACKAGE"]).resolve() / "t3"))
@@ -57,11 +58,27 @@ class BatchTests(unittest.TestCase):
         tasks = [self.add("text"), self.add()]
         self.opts.model = self.root / "fixture.gguf"
         self.opts.model.write_bytes(b"GGUF")
-        with patch.object(queue.subprocess, "check_output", side_effect=OSError("offline")):
+        with patch.object(queue, "run_child", side_effect=OSError("offline")):
             with self.assertRaises(OSError):
                 queue.batch(self.opts, tasks)
         states = [queue.assignments.recent(self.root, 1, task)["state"] for task in tasks]
         self.assertEqual(states, ["review", "queued"])
+
+    def test_recovery_respects_each_runtime_lock(self):
+        for kind, name in [("text", "local-claim.lock"), ("text", "mini-gpu.lock"),
+                           ("fixture", "browser.lock"), ("python", "mini-2.lock")]:
+            with self.subTest(lock=name):
+                task = self.add(kind)
+                generation = uuid.uuid4().hex
+                queue.assignments.claim(self.root, task, generation, software=kind == "python")
+                with queue.idle_locks(name), self.assertRaisesRegex(RuntimeError, "busy"):
+                    queue.recover(task, generation)
+                row = queue.assignments.recent(self.root, 1, task)
+                self.assertEqual(row["state"], "claimed")
+                self.assertIsNotNone(row["goal"])
+                self.assertEqual(queue.recover(task, generation)["state"], "review")
+                with self.assertRaises(ValueError):
+                    queue.recover(task, generation)
 
 
 if __name__ == "__main__":

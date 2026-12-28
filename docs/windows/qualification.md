@@ -41,7 +41,9 @@ The earlier AMD, NVIDIA and Auto receipts record individual diagnostic runs. The
 
 The local GNU LLVM debug build of navid and navi-vm passed the reviewed batch tests on disposable profiles. Real Mini jobs returned 63 and 42 in the requested order. A failing program moved to review and the next job stayed queued. A separate queued SmolLM 135M inference returned a nonempty completion. The two-slot race produced one successful claim while Station was offline. Pending delivery succeeded after restart and the acknowledgement survived another restart.
 
-Three isolated tests covered pause between tasks, mixed runtime option routing and failure during local inference. These tests substitute individual runtime calls. The mixed WHPX T3 and Mini run still needs adequate verified scratch storage. Abrupt termination during an active claim, remote provider scheduling and the release installer remain unqualified. These changes have not been incorporated into the earlier preview ZIP.
+The mixed batch passed on the original read-only Acer installation with the private bridge layer. A diagnostic WHPX T3 fixture produced an authenticated browser receipt with the expected job ID and generation, Station acknowledged it, and Mini completed the next assignment. Queued local inference also passed on Vulkan after adding child process cleanup.
+
+The interruption test killed a disposable Python queue controller while a Mini assignment was claimed. Recovery refused the live controller, missing confirmation, stale generation, repeated recovery and replay. The exact interrupted generation moved to review and Station acknowledged it. Four isolated tests cover pause, mixed option routing, local inference failure and lock refusal for each runtime. Abrupt T3 and GPU interruption during assignments, remote scheduling and the release installer remain unqualified. The earlier preview ZIP does not include this work.
 
 ## Local state
 

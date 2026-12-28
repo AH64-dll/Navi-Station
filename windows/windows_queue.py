@@ -1,7 +1,9 @@
 """Windows entry point for the shared assignment, usage and event stores."""
 
 import argparse
+from contextlib import ExitStack, contextmanager
 import json
+import msvcrt
 import os
 from pathlib import Path
 import subprocess
@@ -46,6 +48,67 @@ def relay(project, **fields):
 station.request = relay
 
 
+@contextmanager
+def idle_locks(*names):
+    """Use the same byte ranges as the Mini, GPU and T3 controllers."""
+    with ExitStack() as stack:
+        for name in names:
+            path = root / name
+            if path.resolve() != path:
+                raise ValueError("Unexpected controller lock link")
+            handle = stack.enter_context(path.open("a+b"))
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise RuntimeError("Controller busy. Wait for the active job to finish.") from exc
+        yield
+
+
+def recover(task, generation):
+    """An interrupted claim is ambiguous. Only the owner can send it to review."""
+    row = assignments.recent(root, 1, task)
+    if row["state"] != "claimed" or row["generation"] != generation:
+        raise ValueError("Expected the current claimed generation")
+    locks = {
+        "python": ("mini-1.lock", "mini-2.lock"),
+        "fixture": ("browser.lock",),
+        "text": ("local-claim.lock", "mini-gpu.lock"),
+    }
+    with idle_locks(*locks[row["kind"]]):
+        with assignments.store(root) as db:
+            changed = db.execute(
+                "UPDATE assignments SET state='review', goal=NULL, updated=CAST(strftime('%s','now') AS INTEGER) "
+                "WHERE id=? AND kind=? AND generation=? AND state='claimed'",
+                (task, row["kind"], generation),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("Assignment changed during recovery")
+        if row["kind"] == "python":
+            for slot in (1, 2):
+                marker = root / f"mini-{slot}.active"
+                if (marker.resolve() == marker and marker.is_file()
+                        and marker.stat().st_size <= 64 and marker.read_bytes().strip() == generation.encode()):
+                    marker.unlink()
+    return dict(id=task, generation=generation, state="review", station=station.notify(root, task))
+
+
+def run_child(cmd, data=None):
+    """Terminate the worker process tree if the queue controller disappears."""
+    with t3.lifetime() as attach:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+                              stdout=subprocess.PIPE) as proc:
+            try:
+                attach(proc)
+                output, _ = proc.communicate(data)
+            except BaseException:
+                proc.kill()
+                raise
+            if proc.returncode:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+            return json.loads(output)
+
+
 def validate_text(row, model):
     if not model or model.suffix.lower() != ".gguf" or not model.is_file():
         raise ValueError("Select a trusted GGUF model with --model")
@@ -70,9 +133,7 @@ def local_task(row, model):
     try:
         if kind != "text" or goal != row["goal"]:
             raise ValueError("Assignment changed")
-        result = json.loads(subprocess.check_output(
-            [runner, "local", "--confirm", "--model", model], input=prompt
-        ))
+        result = run_child([runner, "local", "--confirm", "--model", model], prompt)
         if result.get("runtime") != "windows-local" or not result.get("text"):
             raise ValueError("Missing local completion")
         result.update(id=row["id"], generation=generation)
@@ -94,7 +155,8 @@ def dispatch(opts):
     if row["kind"] == "text":
         if opts.slot or opts.graphics or opts.diagnostic:
             raise ValueError("Local text tasks cannot use Mini or T3 options")
-        return local_task(row, opts.model)
+        with idle_locks("local-claim.lock"):
+            return local_task(row, opts.model)
     if opts.model:
         raise ValueError("Only text tasks accept a model")
     if row["kind"] == "fixture":
@@ -106,7 +168,7 @@ def dispatch(opts):
             "Only reviewed Python tasks can target Mini. Choose --slot 1 or 2"
         )
     cmd = [runner, "mini", "--confirm", "--slot", str(opts.slot), "--task", opts.task]
-    return json.loads(subprocess.check_output(cmd, stdin=subprocess.DEVNULL))
+    return run_child(cmd)
 
 
 def batch(opts, tasks):
@@ -165,6 +227,7 @@ def main():
         ],
     )
     parser.add_argument("--task", action="append", default=[])
+    parser.add_argument("--recover-generation")
     parser.add_argument("--model", type=Path)
     parser.add_argument("--confirm", action="store_true")
     parser.add_argument("--kind", choices=["python", "fixture", "text"])
@@ -192,6 +255,11 @@ def main():
     elif len(tasks) > 1:
         parser.error("Only batch accepts multiple tasks")
     opts.task = tasks[0] if tasks else None
+    if opts.recover_generation is not None:
+        if cmd != "queue" or not opts.task or not opts.confirm:
+            parser.error("Recovery requires queue --task ID --recover-generation ID --confirm")
+        if uuid.UUID(hex=opts.recover_generation).hex != opts.recover_generation:
+            parser.error("Invalid recovery generation")
     if cmd in ("dispatch", "cancel", "sync") and not opts.task:
         parser.error("Choose --task ID")
     if cmd in ("batch", "dispatch", "cancel") and not opts.confirm:
@@ -203,6 +271,8 @@ def main():
     if cmd != "budget" and opts.daily_limit is not None:
         parser.error("Use budget --daily-limit")
     if cmd == "queue":
+        if opts.recover_generation:
+            return recover(opts.task, opts.recover_generation)
         return assignments.recent(root, opts.count, opts.task)
     if cmd == "cancel":
         return assignments.finish(root, opts.task, "cancelled")

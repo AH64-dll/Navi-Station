@@ -154,6 +154,14 @@ Select 1–32 distinct queued IDs in execution order. Python uses Mini slot 1 by
 
 The controller validates the entire list before starting. Each runtime claims one assignment at a time. A pause between jobs, a failure or a review result stops the batch. Inspect the queue before confirming any remaining jobs. New arrivals are never appended and previously claimed work is never retried automatically.
 
+### Interrupted assignments
+
+When a controller exits unexpectedly, inspect the assignment with `vm queue --task ID`. If its state is still `claimed`, check any saved results and side effects before moving it to human review. Use the exact task and generation shown in the report.
+
+    .\navid.exe vm queue --task $id --recover-generation $generation --confirm
+
+Recovery requires the relevant controllers to be idle, including both slots for Mini. It clears the stored goal, preserves artifacts and sends a review receipt to the linked project. It never executes the job again. Use `vm sync-pending` when Station comes back online. A review status does not tell you whether an interrupted job already changed external state.
+
 ## Optional desktop browser connection
 
 The preview includes a browser host and extensions. Registration is opt-in. Start This PC, keep the extracted folder in a trusted location and run the appropriate command from that folder. Replace Chrome with Brave, Edge or Firefox for another browser. Status makes no changes. Register writes the current user's native messaging host entry. Remove clears this folder's entry. Remove it before moving the folder.

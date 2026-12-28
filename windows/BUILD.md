@@ -31,6 +31,8 @@ Use a clean non-elevated test account without custom NAVI_* overrides. The tests
 
 Run `python -I -B windows/queue_test.py` without `--t3` for Mini and Station only. Set `NAVI_TEST_MODEL` to a trusted local GGUF file to include a real queued inference. The optional `--t3` test requires the read-only Acer installation and compatibility layer and runs a mixed T3 and Mini batch. The recovery test races both Mini slots for one assignment while its disposable Station daemon is offline, then checks receipt delivery and acknowledgement across two restarts.
 
+The recovery test also stops a disposable Mini queue controller with an active claim. It checks that live or stale recovery is refused and only the interrupted generation can be moved to human review.
+
 ## Evidence and outstanding work
 
 - The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.
