@@ -29,7 +29,7 @@ The new checker verified the complete original hash. A private mount namespace t
 | Project links | The packaged MCP process read and wrote scoped progress and tasks, rejected invalid data and refused a second project. Codex read the intended per-launch project ID. WebView2 saved profile link choices. All 77 Station Rust tests passed, including Claude and OpenCode configuration checks. | Actual model-driven calls through each provider and independently configured external servers remain untested. |
 | Browser | Native host framing and rejection tests passed. Simulated browser APIs verified explicit attachment and revocation. | Real extension installation and permission dialogs |
 | Speech and Connect | Synthetic speech round trip, draft insertion, loopback setup, assets, token and singleton checks passed. | Physical microphone, playback, device changes and live integrations |
-| Migration | Verified the Fedora snapshot, scratch restore, Windows daemon reload and unchanged source hashes. One project, 8 aspects, 17 tasks, 48 signals and 14 daily records matched. A synthetic WAL test also passed. | Live cutover, provider sign-in and interactive editing |
+| Migration | Verified the Fedora snapshot, scratch restore, Windows daemon reload and unchanged source hashes. One project, 8 aspects, 17 tasks, 48 signals and 14 daily records matched. A synthetic WAL test also passed. Edit, reopen, restore and upgrade passed on private copies. | Live cutover and provider sign-in |
 | Release | Extracted preview smoke tests passed. All 474 manifest entries matched. Both ZIPs passed CRC checks. | Clean-machine MSVC build, remote CI, signing, live cutover, upgrades and endurance testing |
 
 [Dynamic receipt](T3-Dynamic-Receipt.json) and [fixed receipt](T3-Fixed-Receipt.json) document standard browser runs. The standard console and browser minimum is now 4 GiB plus 4 GiB Windows reserve and 512 MiB overhead. The console offers temporary and saved offline text sessions. During testing the virtual power button timed out. Saved-mode stop sends the guest restart shortcut and intercepts the restart. Use the tray shutdown action and wait for save confirmation. It boots without a worker layer, agent channel or network adapter. The login test used a private test desktop and a temporary screen observer. The initial fixed attempt was refused during low memory. A subsequent run timed out across an interruption. A fresh run completed. QEMU emitted a MADV_WILLNEED warning during balloon deflation. Guest memory targets alone cannot establish host RAM savings.
@@ -69,13 +69,25 @@ The model produced unreliable answers during exploratory runs. The two-turn test
 
 A local build without the optional guest, QEMU, Mini images or inference runtime passed queue, dashboard and cancellation checks for all three job types. T3 dispatch reported the missing guest worker before claiming the job. The WebView2 settings test, browser framing, Connect loopback, migration fixtures, resource policy tests, simulated Acer checks and PowerShell terminal regression passed on this machine.
 
-Two separate hidden WebView2 launches attached to the same Station-owned PowerShell. The first rendered a computed marker. The second rendered a different result using the variable preserved in PowerShell while the UI was closed. This covers UI process replacement while the daemon remains live. Daemon crash recovery, clean-machine installation and a signed release remain open.
+Two separate hidden WebView2 launches attached to the same Station-owned PowerShell. The first rendered a computed marker. The second rendered a different result using the variable preserved in PowerShell while the UI was closed. This covers UI process replacement while the daemon remains live. Daemon crash recovery is covered below. Clean-machine installation and a signed release remain open.
 
 ## Per-user installer preview
 
 An unsigned local base package installed under a disposable Windows profile, verified its inventory, ran the installed VM doctor and uninstalled. Small test packages exercised upgrade, matching-source repair, rollback, corrupted inputs, lock contention, low space, interrupted copies and activation, junction refusal and retention of changed files and user data. Optional Start menu and sign-in shortcuts were created and removed in test folders only. The real-package run preceded the shortcut and post-activation interruption changes. Those later changes passed the isolated tests.
 
-Still open are a signed release, a clean-machine run, real upgrades with migrated data, actual Windows sign-in launch and hardware-dependent guest installation. The earlier preview ZIP lacks the installer.
+Still open are a signed release, a clean-machine run, actual Windows sign-in launch and hardware-dependent guest installation. The earlier preview ZIP lacks the installer.
+
+## Migrated data, upgrades and daemon crashes
+
+A private copy of the staged Fedora profile was edited through the Windows daemon, reopened and restored. The edit changed one task and added one. Invalid edits were refused. The restored file matched the pre-edit copy in all seven project tables. Opening a project records that day's progress percentage, so one progress row for the current day may appear after a restore. The staged database and Fedora backup kept their hashes. The copy pointed at empty folders, so project files on the Fedora drive were not involved.
+
+The installer upgraded from the earlier preview build of Station to a current build using another copy of that profile. All 17 tasks and each edit survived upgrade, rollback, a second upgrade and uninstall. Upgrade and rollback were refused while Station was running. Both builds shared the current installer and support files. The test covers these two builds and does not qualify future database changes.
+
+Killing the daemon directly after 12 acknowledged edits lost none of them. The live PowerShell closed, its session was reported as exited after restart, and a new terminal opened. This was a process kill. Power loss was not tested.
+
+The crash test reproduced a limitation previously noted in windows/BUILD.md. When navid started with standard input, output or error redirected, for example to a log file, new terminals inherited those handles and exited at once. The desktop launcher does not redirect them. ConPTY children now receive no daemon handles. All 79 Station tests, the terminal, WebView2 and reconnect tests passed with the fix. The earlier preview ZIP still has this bug.
+
+Run the terminal tests from a normal PowerShell window. A parent that ignores Ctrl+C, such as some Git Bash sessions, passes that setting to the terminal and makes the interrupt check fail.
 
 ## Local state
 

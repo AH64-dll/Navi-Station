@@ -31,6 +31,8 @@ const SCREEN_TEXT_LIMIT: usize = 256 * 1024;
 const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
 const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
+const STARTF_USESTDHANDLES: u32 = 0x0000_0100;
+const INVALID_HANDLE_VALUE: isize = -1;
 const WAIT_OBJECT_0: u32 = 0;
 const STILL_ACTIVE: u32 = 259;
 
@@ -821,6 +823,12 @@ fn spawn_conpty(
 
         let mut si: StartupInfoExW = std::mem::zeroed();
         si.startup_info.cb = std::mem::size_of::<StartupInfoExW>() as u32;
+        // Without explicit handles, a console child copies redirected handles from
+        // this daemon instead of using the pseudoconsole and exits at once.
+        si.startup_info.dw_flags = STARTF_USESTDHANDLES;
+        si.startup_info.h_std_input = INVALID_HANDLE_VALUE;
+        si.startup_info.h_std_output = INVALID_HANDLE_VALUE;
+        si.startup_info.h_std_error = INVALID_HANDLE_VALUE;
         si.lp_attribute_list = attr_buf.as_mut_ptr() as *mut core::ffi::c_void;
         let mut pi: ProcessInformation = std::mem::zeroed();
 
