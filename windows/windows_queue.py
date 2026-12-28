@@ -65,6 +65,18 @@ def idle_locks(*names):
         yield
 
 
+def retire_seed(generation):
+    """Remove only boot secrets in this generation's scratch directory."""
+    for folder in root.glob(f"boot-{generation}-*"):
+        if folder.resolve() != folder or not folder.is_dir():
+            raise ValueError("Unexpected boot directory")
+        for relative in ("guest.iso", "guest/key.pem", "host/key.pem"):
+            path = folder / "session" / relative
+            if path.resolve() != path:
+                raise ValueError("Unexpected boot secret link")
+            path.unlink(missing_ok=True)
+
+
 def recover(task, generation):
     """An interrupted claim is ambiguous. Only the owner can send it to review."""
     row = assignments.recent(root, 1, task)
@@ -76,6 +88,8 @@ def recover(task, generation):
         "text": ("local-claim.lock", "mini-gpu.lock"),
     }
     with idle_locks(*locks[row["kind"]]):
+        if row["kind"] == "fixture":
+            retire_seed(generation)
         with assignments.store(root) as db:
             changed = db.execute(
                 "UPDATE assignments SET state='review', goal=NULL, updated=CAST(strftime('%s','now') AS INTEGER) "

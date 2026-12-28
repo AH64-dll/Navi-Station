@@ -43,7 +43,9 @@ The local GNU LLVM debug build of navid and navi-vm passed the reviewed batch te
 
 The mixed batch passed on the original read-only Acer installation with the private bridge layer. A diagnostic WHPX T3 fixture produced an authenticated browser receipt with the expected job ID and generation, Station acknowledged it, and Mini completed the next assignment. Queued local inference also passed on Vulkan after adding child process cleanup.
 
-The interruption test killed a disposable Python queue controller while a Mini assignment was claimed. Recovery refused the live controller, missing confirmation, stale generation, repeated recovery and replay. The exact interrupted generation moved to review and Station acknowledged it. Four isolated tests cover pause, mixed option routing, local inference failure and lock refusal for each runtime. Abrupt T3 and GPU interruption during assignments, remote scheduling and the release installer remain unqualified. The earlier preview ZIP does not include this work.
+The interruption test killed a disposable Python queue controller while a Mini assignment was claimed. Recovery refused the live controller, missing confirmation, stale generation, repeated recovery and replay. The exact interrupted generation moved to review and Station acknowledged it. Four isolated tests cover pause, mixed option routing, local inference failure and lock refusal for each runtime.
+
+Forced controller shutdown during a diagnostic T3 assignment terminated both the QEMU and send-port processes. Recovery removed the generation's boot ISO and two private keys and retained the scratch disk. A separate interruption during a live Vulkan completion terminated the inference process. Both claims moved to review. The normal mixed T3 and Mini batch passed again afterward. Remote scheduling and the release installer remain unqualified. The earlier preview ZIP does not include this work.
 
 ## Local state
 

@@ -112,7 +112,7 @@ def prepare(gen, folder):
     return session / "guest.iso"
 
 
-def worker(gen, folder, proc, graphics, task):
+def worker(gen, folder, proc, graphics, task, attach):
     session = folder / "session"
     path = r"\\.\pipe\navi-t3-" + gen
     for _ in range(300):
@@ -139,8 +139,14 @@ def worker(gen, folder, proc, graphics, task):
             stdout=out,
             stderr=out,
         )
-    p.stdin.write(json.dumps(job).encode())
-    p.stdin.close()
+    try:
+        attach(p)
+        p.stdin.write(json.dumps(job).encode())
+        p.stdin.close()
+    except BaseException:
+        p.kill()
+        p.wait()
+        raise
     return p
 
 
@@ -370,7 +376,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             ):
                 raise RuntimeError("Unexpected monitor owner")
             if not console:
-                client = worker(gen, folder, proc, graphics, task)
+                client = worker(gen, folder, proc, graphics, task, attach)
 
             guest_shutdown = False
             powerdown = None
@@ -655,7 +661,7 @@ def run_fixture(opts, task=None, observer=None):
                 claimed = True
                 if kind != "fixture":
                     raise ValueError("Expected a queued fixture")
-            with tempfile.TemporaryDirectory(dir=root) as tmp:
+            with tempfile.TemporaryDirectory(dir=root, prefix=f"boot-{generation}-") as tmp:
                 result = boot(
                     opts.accel,
                     Path(tmp),
