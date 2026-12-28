@@ -36,6 +36,8 @@ The recovery test also stops a disposable Mini queue controller with an active c
 
 The worker crash test uses the private read-only Acer setup by default. Pass `--model FILE.gguf` to test a trusted local inference model instead. It observes live descendant processes, stops only the disposable queue controller and checks process termination and recovery to review.
 
+For an interactive local agent test, set `NAVI_TEST_PACKAGE` and `NAVI_TEST_MODEL` to the package directory and a trusted GGUF completion model. Run `python -I -B windows/local_agent_test.py`. The test expects a completion beginning with Paris for a fixed prompt. It submits both decline and approval inputs to a custom profile running on a disposable Station. Only the test harness issues the scoped MCP task update after checking the answer. An unsuitable model may fail the factual check even when execution works.
+
 ## Evidence and outstanding work
 
 - The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.

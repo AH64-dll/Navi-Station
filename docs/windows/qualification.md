@@ -51,6 +51,12 @@ Forced controller shutdown during a diagnostic T3 assignment terminated both the
 
 The local GNU LLVM build passed 77 Station tests. The packaged daemon test exercised resize, interactive PowerShell input containing accented and Japanese characters, cancellation of a sleeping command, reuse of the shell, incremental output and replay after more than 512 KiB of output. A child shell wrote its PID using a relative path in the selected Unicode project folder and exited when the session was killed. The test covers independent RPC clients. Full WebView2 window reconnection, extended-length paths, UNC shares and long-duration sessions still require testing.
 
+## Local agent follow-up
+
+A custom Python profile launched through Station in a temporary project. A scripted decline created no queue or Station tasks. Approval ran a real SmolLM 135M GGUF completion on the local GPU. The test harness verified that the answer began with Paris and sent a scoped MCP task update. The review receipt and completed task appeared only in the selected project. Closing the already exited agent twice returned an exited state without reporting a kill. The interactive terminal, agent discovery and 77 Station Rust tests passed after the fix.
+
+This tests one factual completion and a harness-controlled MCP call. It does not establish model-selected tool use, general answer accuracy or remote provider authentication.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

@@ -1571,7 +1571,24 @@ impl App {
             .into_iter()
             .find(|row| row.id == target)
             .ok_or("Unknown session")?;
+        #[cfg(windows)]
+        let alive = {
+            // A short-lived agent can exit between polling and closing its pane.
+            // The native manager still releases its handles and reports whether
+            // it had to terminate a running process.
+            if row.state != "exited" {
+                let _ = self.append_screen(target);
+            }
+            let running = self.win_sessions.kill(target);
+            self.forget_panes(&["kill-session"]);
+            if !running && row.state == "exited" {
+                return Ok(json!({"id":target,"killed":false,"state":"exited"}));
+            }
+            running
+        };
+        #[cfg(not(windows))]
         let alive = self.panes().into_iter().any(|pane| pane.session == target);
+        #[cfg(not(windows))]
         if alive {
             let _ = self.append_screen(target);
             let killed = self.tmux_ok(&["kill-session", "-t", target]);
@@ -1587,12 +1604,12 @@ impl App {
             );
         }
         self.mark_session(target, "exited", None);
-        self.log_event(target, "exited", json!({"killed":true}));
+        self.log_event(target, "exited", json!({"killed":alive}));
         self.event_for(
             row.project_id.as_deref(),
             Some(target),
             "session_state",
-            "Harness session killed",
+            if alive { "Harness session killed" } else { "Harness session exited" },
             json!({"id":target,"state":"exited"}),
         );
         Ok(json!({"id":target,"killed":alive,"state":"exited"}))

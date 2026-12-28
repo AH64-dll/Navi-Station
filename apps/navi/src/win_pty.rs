@@ -357,7 +357,9 @@ impl WinSession {
             SessionHandle::Piped { child, input, .. } => {
                 let _ = input.lock().unwrap().take();
                 let mut guard = child.lock().unwrap();
-                platform::kill_process_tree(&mut guard);
+                if was_alive {
+                    platform::kill_process_tree(&mut guard);
+                }
                 let _ = guard.wait();
                 self.dead.store(true, Ordering::Release);
             }
