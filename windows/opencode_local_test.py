@@ -39,11 +39,14 @@ def process(command, log):
             child.wait(10)
 
 
-def rpc(op, **params):
+def rpc(op, *, rejected=False, **params):
     request = json.dumps({"op": op, "params": params})
     reply = json.loads(
         subprocess.check_output([exe, "rpc", request], env=env, timeout=15)
     )
+    if rejected:
+        assert not reply["ok"] and "another project" in reply["error"]
+        return
     assert reply["ok"], reply.get("error")
     return reply["result"]
 
@@ -76,9 +79,10 @@ def run_agent(project, sid=None):
         },
     )
     rpc("settings", **settings)
-    ident = rpc("create", profile="opencode", cwd=str(project), resume=sid or "new")[
-        "id"
-    ]
+    if sid:
+        ident = rpc("session_resume", id=sid)["id"]
+    else:
+        ident = rpc("create", profile="opencode", cwd=str(project), resume="new")["id"]
     try:
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
@@ -123,7 +127,10 @@ def run_agent(project, sid=None):
             -1
         ] == args[-1]
         assert (home / "server.log").read_bytes().count(b"prompt eval time") >= expected
-        return rows[0][0]
+        discovered = rpc("session_discover")["sessions"]
+        owned = next(row for row in discovered if row["id"] == ident)
+        assert owned["native_id"] == rows[0][0] and owned["project_id"] == project_id
+        return ident, rows[0][0]
     finally:
         rpc("session_kill", id=ident)
 
@@ -240,17 +247,35 @@ with tempfile.TemporaryDirectory(prefix="Navi OpenCode ") as tmp:
                 time.sleep(0.15)
         else:
             raise TimeoutError("Local model server unavailable")
-        with process([exe, "serve"], home / "station.log") as station:
-            try:
-                for _ in range(80):
-                    if (home / "runtime/station.sock").exists():
-                        break
-                    time.sleep(0.1)
-                rpc("project_add", name="Local", path=str(project))
-                first = run_agent(project)
-                print("OpenCode returned a local response", flush=True)
-                assert run_agent(project, first) == first
-                print("OpenCode reused its session ID")
-            finally:
-                rpc("station_exit", confirm=True)
-                station.wait(10)
+        for turn in range(2):
+            with process([exe, "serve"], home / "station.log") as station:
+                try:
+                    for _ in range(15):
+                        assert station.poll() is None, "Daemon stopped before readiness"
+                        time.sleep(0.2)
+                        try:
+                            if rpc("ping")["pid"] == station.pid:
+                                break
+                        except subprocess.CalledProcessError:
+                            continue
+                    else:
+                        raise TimeoutError("Station did not acknowledge restart")
+                    if not turn:
+                        project_id = rpc(
+                            "project_add", name="Local", path=str(project)
+                        )["project"]["id"]
+                        first, native = run_agent(project)
+                        print("Station captured the local OpenCode ID", flush=True)
+                    else:
+                        other = home / "other"
+                        other.mkdir()
+                        rpc("project_add", name="Other", path=str(other))
+                        rpc("session_resume", id=first, cwd=str(other), rejected=True)
+                        second, resumed = run_agent(project, first)
+                        assert second != first and resumed == native
+                        print(
+                            "Cross-project refusal and resume after Station restart passed"
+                        )
+                finally:
+                    rpc("station_exit", confirm=True)
+                    station.wait(10)

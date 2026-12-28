@@ -1070,6 +1070,17 @@ impl App {
             .clamp(20, 500);
         let rows_size = profile["size"]["rows"].as_u64().unwrap_or(32).clamp(8, 200);
         let native_id = spec.preseed_id.clone().or(native_hint);
+        #[cfg(windows)]
+        if adapter == "opencode" && let adapters::Resume::Id(id) = &resume {
+            let conflict: bool = self.state.lock().unwrap().db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE native_id=?1
+                 AND harness IN ('opencode','opencode-ai') AND (cwd<>?2 OR project_id IS NOT ?3))",
+                params![id, path_text, project_id], |r| r.get(0)
+            ).map_err(|e| e.to_string())?;
+            if conflict {
+                return Err("OpenCode session belongs to another project directory".into());
+            }
+        }
         let snapshot = if adapters::capture_roots(
             Path::new(&std::env::var("HOME").unwrap_or_default()),
             adapter,
@@ -1142,8 +1153,31 @@ impl App {
         }
         #[cfg(windows)]
         {
+            let capture: Option<crate::win_pty::NativeCapture> = if adapter == "opencode"
+                && native_id.is_none()
+            {
+                let me = self.me.clone();
+                let session = target.clone();
+                Some(Box::new(move |id| {
+                    let Some(app) = me.upgrade() else { return };
+                    let saved = app.state.lock().unwrap().db.execute(
+                        "UPDATE sessions SET native_id=?1 WHERE id=?2 AND native_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM sessions AS other WHERE other.native_id=?1
+                         AND other.harness IN ('opencode','opencode-ai')
+                         AND (other.cwd<>sessions.cwd OR other.project_id IS NOT sessions.project_id))",
+                        params![id, session],
+                    );
+                    if matches!(saved, Ok(1)) {
+                        app.log_event(&session, "native_captured", json!({"native_id":id}));
+                    } else {
+                        app.log_event(&session, "native_capture_failed", json!({}));
+                    }
+                }))
+            } else {
+                None
+            };
             if let Err(error) = self.win_sessions.launch(&target, &argv, &path, &env,
-                cols as u16, rows_size as u16, &self.session_log(&target)) {
+                cols as u16, rows_size as u16, &self.session_log(&target), capture) {
                 self.mark_session(&target, "exited", None);
                 return Err(error);
             }
@@ -1765,6 +1799,10 @@ impl App {
         // Form B: resume by harness + native id (external sessions).
         let (profile_id, cwd, name, native, kind) = if let Some(row) = row {
             let native = row.native_id.clone();
+            #[cfg(windows)]
+            if adapters::adapter_for(&row.harness) == "opencode" && native.is_none() {
+                return Err("No verified OpenCode ID for this session. Select an explicit session ID.".into());
+            }
             let kind = if native.is_some() {
                 adapters::Resume::Id(native.clone().unwrap_or_default())
             } else {

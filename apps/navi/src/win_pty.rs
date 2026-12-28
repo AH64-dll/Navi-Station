@@ -390,6 +390,7 @@ impl WinSessionManager {
         cols: u16,
         rows: u16,
         log_path: &Path,
+        capture: Option<NativeCapture>,
     ) -> Result<u32> {
         let Some(program) = argv.first() else {
             return Err("Missing executable".into());
@@ -440,7 +441,7 @@ impl WinSessionManager {
             && (native.windows(2).any(|args| args == ["--format", "json"])
                 || native.iter().any(|arg| arg == "--format=json"));
         let (handle, _reader) = if json_run {
-            spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), log_file, false)?
+            spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), log_file, false, capture)?
         } else {
             spawn_conpty(
                 &effective_argv,
@@ -452,7 +453,7 @@ impl WinSessionManager {
                 log_file,
             ).or_else(|_| {
                 let fallback_log = platform::open_append_private(log_path).ok();
-                spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), fallback_log, true)
+                spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), fallback_log, true, None)
             })?
         };
         let session = WinSession {
@@ -640,18 +641,97 @@ fn build_env_block_wide(env: &BTreeMap<String, String>) -> Vec<u16> {
     block
 }
 
+pub type NativeCapture = Box<dyn FnOnce(String) + Send>;
+
+/// Parse only complete OpenCode stdout events, never terminal echoes, stderr or model text.
+#[derive(Default)]
+struct EventLine {
+    bytes: Vec<u8>,
+    overflow: bool,
+}
+
+impl EventLine {
+    fn feed(&mut self, chunk: &[u8]) -> Option<String> {
+        for &byte in chunk {
+            if byte != b'\n' {
+                if self.bytes.len() < 65536 {
+                    self.bytes.push(byte);
+                } else {
+                    self.overflow = true;
+                }
+                continue;
+            }
+            let result = if self.overflow { None } else { Self::parse(&self.bytes) };
+            self.bytes.clear();
+            self.overflow = false;
+            if result.is_some() {
+                return result;
+            }
+        }
+        None
+    }
+
+    fn parse(line: &[u8]) -> Option<String> {
+        let event: serde_json::Value = serde_json::from_slice(line).ok()?;
+        let kind = event["type"].as_str()?;
+        if !matches!(kind, "step_start" | "text" | "step_finish") {
+            return None;
+        }
+        let id = event["sessionID"].as_str()?;
+        let suffix = id.strip_prefix("ses_")?;
+        if !(8..=128).contains(&suffix.len())
+            || !suffix.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            || event["part"]["sessionID"].as_str()? != id
+        {
+            return None;
+        }
+        Some(id.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod event_tests {
+    use super::EventLine;
+
+    #[test]
+    fn capture_framed_opencode_ids_only() {
+        let mut line = EventLine::default();
+        let valid = b"{\"type\":\"text\",\"sessionID\":\"ses_1234abcd\",\"part\":{\"sessionID\":\"ses_1234abcd\"}}\r\n";
+        for bad in [
+            r#"{"type":"text","part":{"text":"ses_12345678"}}"#,
+            r#"{"type":"text","sessionID":"ses_12345678","part":{"sessionID":"ses_abcdefgh"}}"#,
+            r#"{"type":"text","sessionID":"ses_../../path","part":{"sessionID":"ses_../../path"}}"#,
+            r#"{"type":"error","sessionID":"ses_12345678","part":{"sessionID":"ses_12345678"}}"#,
+        ] {
+            assert!(line.feed(format!("{bad}\n").as_bytes()).is_none());
+        }
+        assert!(line.feed(&vec![b' '; 65537]).is_none());
+        assert!(line.feed(valid).is_none());
+        assert!(line.feed(&valid[..33]).is_none());
+        assert_eq!(line.feed(&valid[33..]).as_deref(), Some("ses_1234abcd"));
+    }
+}
+
 fn spawn_reader_thread(
     mut stream: impl Read + Send + 'static,
     buffers: Arc<Mutex<OutputBuffers>>,
     mut log_file: Option<File>,
+    mut capture: Option<NativeCapture>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut buf = [0u8; 8192];
+        let mut line = EventLine::default();
         loop {
             match stream.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     let chunk = &buf[..n];
+                    if capture.is_some()
+                        && let Some(id) = line.feed(chunk)
+                        && let Some(save) = capture.take()
+                    {
+                        save(id);
+                    }
                     buffers.lock().unwrap().push(chunk);
                     if let Some(file) = log_file.as_mut() {
                         let _ = file.write_all(chunk);
@@ -772,7 +852,7 @@ fn spawn_conpty(
 
         let input_file = File::from_raw_handle(in_write as *mut core::ffi::c_void);
         let output_file = File::from_raw_handle(out_read as *mut core::ffi::c_void);
-        let reader = spawn_reader_thread(output_file, buffers, log_file);
+        let reader = spawn_reader_thread(output_file, buffers, log_file, None);
         Ok((
             SessionHandle::ConPty {
                 hpc,
@@ -793,6 +873,7 @@ fn spawn_piped(
     buffers: Arc<Mutex<OutputBuffers>>,
     log_file: Option<File>,
     interactive: bool,
+    capture: Option<NativeCapture>,
 ) -> Result<(SessionHandle, thread::JoinHandle<()>)> {
     let mut cmd = Command::new(&argv[0]);
     if argv.len() > 1 {
@@ -812,8 +893,8 @@ fn spawn_piped(
     let stderr = child.stderr.take().ok_or("Missing stderr pipe")?;
     let err_buffers = Arc::clone(&buffers);
     let err_log = log_file.as_ref().and_then(|f| f.try_clone().ok());
-    let _stderr_reader = spawn_reader_thread(stderr, err_buffers, err_log);
-    let stdout_reader = spawn_reader_thread(stdout, buffers, log_file);
+    let _stderr_reader = spawn_reader_thread(stderr, err_buffers, err_log, None);
+    let stdout_reader = spawn_reader_thread(stdout, buffers, log_file, capture);
     Ok((
         SessionHandle::Piped {
             child: Mutex::new(child),

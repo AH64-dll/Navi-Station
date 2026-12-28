@@ -61,7 +61,9 @@ This tests one factual completion and a harness-controlled MCP call. It does not
 
 OpenCode 2.6.7 completed two local inference turns through Station using a temporary loopback llama.cpp server and SmolLM 135M. Before the fix, ConPTY received only terminal control sequences and a resume flag placed before the run subcommand failed to add a turn. With redirected JSON output and corrected argument order, Station received text events matching the local session database. The second launch used Station's explicit resume ID and both turns succeeded in the same session. All 78 Station Rust tests and the interactive PowerShell regression passed.
 
-The model produced unreliable answers during exploratory runs. The two-turn test validates transport and session continuity. It uses disabled tools and no provider account. Interactive OpenCode approval prompts and automatic discovery of a resumable ID remain unverified.
+The follow-up run captured the session ID from OpenCode's structured stdout. After restarting the Station daemon, the test rejected a resume request for another registered folder. Resuming by the original Station row ID produced a second reply in the same OpenCode conversation. The test matched both reported IDs, user messages and reply text against OpenCode's temporary database. All 79 Station tests, the terminal test and the agent discovery test passed.
+
+The model produced unreliable answers during exploratory runs. The two-turn test validates transport and session continuity. It uses disabled tools and no provider account. Interactive OpenCode approval prompts, ID discovery in interactive terminal mode and sessions created outside Station remain unverified.
 
 ## Local state
 

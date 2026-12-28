@@ -44,7 +44,7 @@ Choose **Open Navi Connect** from the personal tray menu, or run .\navid.exe con
 
 ## Agent profiles and progress
 
-On Windows, an OpenCode profile using `run --format json` with a supplied message receives structured events through redirected output. This mode closes stdin at launch. Use the normal interactive profile for keyboard input. An explicit OpenCode session ID can resume an existing run. The local acceptance test covers OpenCode 2.6.7.
+On Windows, an OpenCode profile using `run --format json` with a supplied message receives structured events through redirected output. This mode closes stdin at launch. Use the normal interactive profile for keyboard input. Station records the native ID from matching OpenCode events so the original session can resume after a daemon restart. Resuming a known ID in another project directory is refused. If the Station row has no verified ID, supply the intended OpenCode ID explicitly. The local acceptance test covers OpenCode 2.6.7.
 
 In This PC, open Settings → General → Harness profiles. Review each executable and its arguments. Use **Add harness** to add an installed command or the full path to a trusted executable. Save changes before opening a new pane. The launch checks on this PC covered Codex, Claude Code, OpenCode, Antigravity and a custom Python executable. Pi was absent. These checks used local version commands and did not exercise provider accounts.
 
