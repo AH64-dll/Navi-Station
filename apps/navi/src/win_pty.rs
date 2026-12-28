@@ -409,6 +409,20 @@ impl WinSessionManager {
         }
         let effective_argv = wrap_cmd_shim(&native);
 
+        // Windows PowerShell treats a verbatim working directory as a provider
+        // path. Use a DOS path only when it resolves to the same directory.
+        let cwd = cwd
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .filter(|s| {
+                s.as_bytes().get(1..3) == Some(b":\\")
+                    && s.as_bytes()[0].is_ascii_alphabetic()
+                    && s.encode_utf16().count() < 260
+            })
+            .map(Path::new)
+            .filter(|plain| fs::canonicalize(plain).as_deref().ok() == Some(cwd))
+            .unwrap_or(cwd);
+
         // Pre-create log file for append streaming.
         if let Some(parent) = log_path.parent() {
             let _ = fs::create_dir_all(parent);

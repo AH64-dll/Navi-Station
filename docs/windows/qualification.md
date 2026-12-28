@@ -47,6 +47,10 @@ The interruption test killed a disposable Python queue controller while a Mini a
 
 Forced controller shutdown during a diagnostic T3 assignment terminated both the QEMU and send-port processes. Recovery removed the generation's boot ISO and two private keys and retained the scratch disk. A separate interruption during a live Vulkan completion terminated the inference process. Both claims moved to review. The normal mixed T3 and Mini batch passed again afterward. Remote scheduling and the release installer remain unqualified. The earlier preview ZIP does not include this work.
 
+## Windows terminal follow-up
+
+The local GNU LLVM build passed 77 Station tests. The packaged daemon test exercised resize, interactive PowerShell input containing accented and Japanese characters, cancellation of a sleeping command, reuse of the shell, incremental output and replay after more than 512 KiB of output. A child shell wrote its PID using a relative path in the selected Unicode project folder and exited when the session was killed. The test covers independent RPC clients. Full WebView2 window reconnection, extended-length paths, UNC shares and long-duration sessions still require testing.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.
