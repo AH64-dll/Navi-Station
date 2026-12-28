@@ -432,36 +432,36 @@ impl WinSessionManager {
         let log_file = platform::open_append_private(log_path).ok();
         let buffers = Arc::new(Mutex::new(OutputBuffers::new()));
 
-        let session = match spawn_conpty(
-            &effective_argv,
-            cwd,
-            env,
-            cols.clamp(20, 500),
-            rows.clamp(6, 180),
-            Arc::clone(&buffers),
-            log_file,
-        ) {
-            Ok((handle, _reader)) => WinSession {
-                command: command_name,
-                handle,
-                buffers,
-                dead: AtomicBool::new(false),
-                exit_code: Mutex::new(None),
-                closed: AtomicBool::new(false),
-            },
-            Err(_conpty_err) => {
+        // OpenCode run emits structured events only when stdout is redirected.
+        // It waits for EOF on redirected stdin before sending the prompt.
+        let json_run = matches!(command_name.to_ascii_lowercase().as_str(),
+            "opencode.exe" | "opencode.cmd" | "opencode")
+            && native.get(1).is_some_and(|s| s == "run")
+            && (native.windows(2).any(|args| args == ["--format", "json"])
+                || native.iter().any(|arg| arg == "--format=json"));
+        let (handle, _reader) = if json_run {
+            spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), log_file, false)?
+        } else {
+            spawn_conpty(
+                &effective_argv,
+                cwd,
+                env,
+                cols.clamp(20, 500),
+                rows.clamp(6, 180),
+                Arc::clone(&buffers),
+                log_file,
+            ).or_else(|_| {
                 let fallback_log = platform::open_append_private(log_path).ok();
-                let (handle, _reader) =
-                    spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), fallback_log)?;
-                WinSession {
-                    command: command_name,
-                    handle,
-                    buffers,
-                    dead: AtomicBool::new(false),
-                    exit_code: Mutex::new(None),
-                    closed: AtomicBool::new(false),
-                }
-            }
+                spawn_piped(&effective_argv, cwd, env, Arc::clone(&buffers), fallback_log, true)
+            })?
+        };
+        let session = WinSession {
+            command: command_name,
+            handle,
+            buffers,
+            dead: AtomicBool::new(false),
+            exit_code: Mutex::new(None),
+            closed: AtomicBool::new(false),
         };
 
         let pid = session.pid();
@@ -792,6 +792,7 @@ fn spawn_piped(
     env: &BTreeMap<String, String>,
     buffers: Arc<Mutex<OutputBuffers>>,
     log_file: Option<File>,
+    interactive: bool,
 ) -> Result<(SessionHandle, thread::JoinHandle<()>)> {
     let mut cmd = Command::new(&argv[0]);
     if argv.len() > 1 {
@@ -800,7 +801,7 @@ fn spawn_piped(
     cmd.current_dir(cwd)
         .env_clear()
         .envs(env)
-        .stdin(Stdio::piped())
+        .stdin(if interactive { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(platform::CREATE_NO_WINDOW);

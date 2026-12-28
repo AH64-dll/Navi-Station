@@ -182,8 +182,7 @@ pub struct LaunchSpec {
     pub kind: &'static str,
 }
 
-/// Build the harness argv for a launch. `args` are the profile's own arguments
-/// and always come last so resume flags stay parseable.
+/// Build the harness argv, keeping subcommand-specific resume flags in scope.
 pub fn launch_spec(
     adapter: &str,
     exe: &str,
@@ -192,6 +191,12 @@ pub fn launch_spec(
     name: Option<&str>,
 ) -> LaunchSpec {
     let mut argv = vec![exe.to_string()];
+    let args = if adapter == "opencode" && args.first().is_some_and(|arg| arg == "run") {
+        argv.push("run".into());
+        &args[1..]
+    } else {
+        args
+    };
     let mut preseed_id = None;
     let mut native_name = None;
     let kind;
@@ -1200,6 +1205,18 @@ mod tests {
     fn ansi_sequences_are_stripped() {
         assert_eq!(strip_ansi("a\u{1b}[31mb\u{1b}[0mc"), "abc");
         assert_eq!(strip_ansi("x\u{1b}]0;title\u{7}y"), "xy");
+    }
+
+    #[test]
+    fn opencode_run_resume_flags_follow_the_subcommand() {
+        let args = ["run".into(), "--format".into(), "json".into(), "hello".into()];
+        let id = Resume::Id("ses_example".into());
+        assert_eq!(launch_spec("opencode", "oc", &args, &id, None).argv,
+            ["oc", "run", "--session", "ses_example", "--format", "json", "hello"]);
+        assert_eq!(launch_spec("opencode", "oc", &args, &Resume::Last, None).argv,
+            ["oc", "run", "--continue", "--format", "json", "hello"]);
+        assert_eq!(launch_spec("opencode", "oc", &[], &id, None).argv,
+            ["oc", "--session", "ses_example"]);
     }
 
     #[test]

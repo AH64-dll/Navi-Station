@@ -57,6 +57,12 @@ A custom Python profile launched through Station in a temporary project. A scrip
 
 This tests one factual completion and a harness-controlled MCP call. It does not establish model-selected tool use, general answer accuracy or remote provider authentication.
 
+## OpenCode follow-up
+
+OpenCode 2.6.7 completed two local inference turns through Station using a temporary loopback llama.cpp server and SmolLM 135M. Before the fix, ConPTY received only terminal control sequences and a resume flag placed before the run subcommand failed to add a turn. With redirected JSON output and corrected argument order, Station received text events matching the local session database. The second launch used Station's explicit resume ID and both turns succeeded in the same session. All 78 Station Rust tests and the interactive PowerShell regression passed.
+
+The model produced unreliable answers during exploratory runs. The two-turn test validates transport and session continuity. It uses disabled tools and no provider account. Interactive OpenCode approval prompts and automatic discovery of a resumable ID remain unverified.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

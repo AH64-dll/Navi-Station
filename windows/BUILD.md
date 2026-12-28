@@ -38,6 +38,8 @@ The worker crash test uses the private read-only Acer setup by default. Pass `--
 
 For an interactive local agent test, set `NAVI_TEST_PACKAGE` and `NAVI_TEST_MODEL` to the package directory and a trusted GGUF completion model. Run `python -I -B windows/local_agent_test.py`. The test expects a completion beginning with Paris for a fixed prompt. It submits both decline and approval inputs to a custom profile running on a disposable Station. Only the test harness issues the scoped MCP task update after checking the answer. An unsuitable model may fail the factual check even when execution works.
 
+For OpenCode 2.6.7, set `NAVI_TEST_PACKAGE`, `NAVI_TEST_MODEL` and `NAVI_TEST_SERVER` to the Windows package directory, trusted GGUF file and trusted llama-server.exe respectively. Run `python -I -B windows/opencode_local_test.py` with OpenCode on PATH. The test runs llama.cpp offline on loopback with a temporary API key, denies OpenCode tools and disables the project link. It checks JSON events against the disposable OpenCode 2.6.7 session database. Later OpenCode schemas may require a test update.
+
 ## Evidence and outstanding work
 
 - The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.
