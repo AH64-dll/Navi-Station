@@ -193,13 +193,13 @@ Recovery requires the relevant controllers to be idle, including both slots for 
 
 ## Optional desktop browser connection
 
-The preview includes a browser host and extensions. Registration is opt-in. Start This PC, keep the extracted folder in a trusted location and run the appropriate command from that folder. Replace Chrome with Brave, Edge or Firefox for another browser. Status makes no changes. Register writes the current user's native messaging host entry. Remove clears this folder's entry. Remove it before moving the folder.
+The preview includes a browser host and extensions. Registration is opt-in. Start This PC, keep the extracted folder in a trusted location and run the appropriate command from that folder. Replace Chrome with Brave, Edge or Firefox for another browser. Status makes no changes. Register writes the current user's native messaging host entry. Remove clears this folder's entry. Remove it before moving the folder. Brave reads Chrome's entry, so Chrome and Brave share one registration and removing either clears both. Earlier previews wrote a separate Brave entry that Brave ignored.
 
     .\browser-host.ps1 -Browser Chrome -Action Status
     .\browser-host.ps1 -Browser Chrome -Action Register
     .\browser-host.ps1 -Browser Chrome -Action Remove
 
-For Chromium browsers, load the app\chromium folder as an unpacked extension in the browser's extension manager. For Firefox, use app\browser\manifest.json as a temporary add-on. Choose a regular web page and click Attach in the Navi popup to share it. Detach, navigation or a disconnected native port ends page control. Only use trusted pages. Extension loading and permission dialogs in a real browser remain unverified. The Windows build uses native messaging frame tests and a simulated browser API test. No browser profile is modified by extraction.
+For Chromium browsers, open the browser's extension manager, turn on Developer mode and use Load unpacked to select the app\chromium folder. For Firefox, use app\browser\manifest.json as a temporary add-on. Choose a regular web page and click Attach in the Navi popup to share it. Detach, navigation or a disconnected native port ends page control. Only use trusted pages. Loading, native messaging, popup attachment, page clicks and revocation passed in disposable Edge, Chrome and Brave profiles. The site permission dialog itself and Firefox remain unverified. No browser profile is modified by extraction.
 
 ## Verified CLI examples
 

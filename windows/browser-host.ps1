@@ -1,7 +1,8 @@
 param([Parameter(Mandatory=$true)][ValidateSet('Chrome','Brave','Edge','Firefox')][string]$Browser,
       [Parameter(Mandatory=$true)][ValidateSet('Register','Remove','Status')][string]$Action)
 $ErrorActionPreference='Stop'
-$vendors=@{Chrome='Google\Chrome'; Brave='BraveSoftware\Brave-Browser'; Edge='Microsoft\Edge'; Firefox='Mozilla'}
+# Brave reads Chrome's native messaging key, so both share one registration.
+$vendors=@{Chrome='Google\Chrome'; Brave='Google\Chrome'; Edge='Microsoft\Edge'; Firefox='Mozilla'}
 $path="Software\$($vendors[$Browser])\NativeMessagingHosts\dev.navi.station"
 $file=if($Browser -eq 'Firefox'){'host-firefox.json'}else{'host-chromium.json'}
 $expected=Join-Path $PSScriptRoot $file
