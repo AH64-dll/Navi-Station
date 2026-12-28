@@ -112,7 +112,9 @@ def pressure():
         while command("telemetry")["available_mib"] > 3700:
             ballast.append(bytearray(os.urandom(4096) * (128 * 256)))
             assert len(ballast) < 200
-        low = until(lambda state: state["memory_mib"] < ceiling, "Guest kept its memory under pressure")
+        # Shrinking limits further growth. QEMU on Windows cannot return pages already used.
+        goal = max(4096, ceiling - 512)
+        low = until(lambda state: state["memory_mib"] <= goal, "Guest kept its memory under pressure")
         print("Under pressure", low["memory_mib"], "of", ceiling, "MiB with", low["available_mib"], "free", flush=True)
     finally:
         ballast.clear()

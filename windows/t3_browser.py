@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 import winreg
@@ -40,6 +41,19 @@ if not layer.exists() and "NAVI_VM_ROOT" not in os.environ:
         / layer.name
     )
 
+
+
+def keep_log(source, log, limit=1024**2):
+    """Copy QEMU messages up to a limit, and keep draining so QEMU never blocks.
+
+    QEMU cannot discard or prefetch guest pages on Windows and warns about every
+    page when guest memory changes. Those lines are dropped.
+    """
+    with source:
+        for line in source:
+            if b"MADV" not in line and log.tell() + len(line) <= limit:
+                log.write(line)
+                log.flush()
 
 
 def available():
@@ -351,11 +365,13 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         proc = subprocess.Popen(
             args,
             cwd=run.parent,
-            stderr=log,
+            stderr=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
+        copier = threading.Thread(target=keep_log, args=(proc.stderr, log), daemon=True)
+        copier.start()
         start = time.monotonic()
         client = None
         pipe = None
@@ -487,7 +503,6 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                     run.stat().st_size > budget
                     or available() < 1500
                     or shutil.disk_usage(root).free < 1024**3
-                    or os.fstat(log.fileno()).st_size > 8 * 1024**2
                 ):
                     raise RuntimeError("Stopping T3 under resource pressure")
                 if time.monotonic() - last > 5:
@@ -539,6 +554,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+            copier.join(5)
             if pipe:
                 pipe.close()
             if client and client.poll() is None:
