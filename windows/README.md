@@ -81,7 +81,7 @@ The built-in Codex, Claude Code and OpenCode profiles have individual progress c
 
 Go to Settings → General → Virtual machine resources. Use Save VM settings to persist the changes. Dynamic balancing is on by default. The Windows T3 console and offline T3 browser use all available logical processors up to the saved limit. A zero CPU limit selects automatic sizing. The memory estimate refreshes when you open Settings or save changes. It depends on available physical memory and Windows commit capacity. It does not check the drive or GPU.
 
-With balancing enabled, zero RAM means automatic sizing. A value from 4 to 264 GiB caps the allocation. The launcher reserves 4 GiB for Windows and another 512 MiB for overhead, rounds down to 256 MiB increments and requires at least 4 GiB for this workload. Live balloon requests reduce guest RAM by 512 MiB under pressure and grow it by 256 MiB when headroom returns, up to the startup allocation. With balancing disabled, the RAM field specifies the fixed size, with zero selecting 8 GiB. An unsafe fixed request is refused. Changes apply at next boot. The separate Small T3 OS diagnostic uses 1280 MiB and up to four processors. Mini retains its own software-emulation profile. Graphics preference applies to host inference and to the T3 graphics test.
+With balancing enabled, zero RAM means automatic sizing. A value from 4 to 264 GiB caps the allocation. The launcher reserves 4 GiB for Windows and another 512 MiB for overhead, rounds down to 256 MiB increments and requires at least 4 GiB for this workload. Live balloon requests reduce guest RAM by 512 MiB under pressure and grow it by 256 MiB when headroom returns, up to the startup allocation. T3 only occupies the memory it has used. On Windows, shrinking stops it from using more but cannot return memory it already used until it exits. With balancing disabled, the RAM field specifies the fixed size, with zero selecting 8 GiB. An unsafe fixed request is refused. Changes apply at next boot. The separate Small T3 OS diagnostic uses 1280 MiB and up to four processors. Mini retains its own software-emulation profile. Graphics preference applies to host inference and to the T3 graphics test.
 
 ## Connect the Acer SSD
 
@@ -140,7 +140,7 @@ PowerShell equivalents in the extracted directory
     python.exe -I -B .\t3\t3_browser.py --confirm --diagnostic --probe-balloon
     python.exe -I -B .\t3\t3_browser.py --confirm --diagnostic --graphics
 
-Omit --diagnostic for the same fixed test with the saved resource policy. The standard dynamic run passed at 5632 MiB and 12 vCPUs. Larger allocations remain unverified on hardware. A balloon request may be delayed or partially fulfilled. This test has no network or arbitrary command input. The standard browser test uses an emulated display. WHPX reported register warnings and VirGL logged display control errors during successful tests. The graphics check only qualifies offscreen rendering.
+Omit --diagnostic for the same fixed test with the saved resource policy. Standard dynamic runs passed from 4352 to 8960 MiB with 12 vCPUs. A balloon request may be delayed or partially fulfilled. This test has no network or arbitrary command input. The standard browser test uses an emulated display. WHPX reported register warnings and VirGL logged display control errors during successful tests. The graphics check only qualifies offscreen rendering.
 
 ## Monitor and stop T3
 

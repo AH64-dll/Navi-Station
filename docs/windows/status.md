@@ -7,14 +7,14 @@ This is a preview. Keep the original Fedora environment.
 | Area | Status | Evidence | Not covered |
 |---|---|---|---|
 | Station daemon and interface | Pass | 79 Rust tests, WebView2 scene, settings, UI reconnect, clean restart | Accessibility, IME and multiple displays |
-| Terminals | Pass | Resize, Unicode, interrupt, 512 KiB replay, child cleanup, redirected daemon output | UNC and extended-length paths, long sessions |
+| Terminals | Pass | Resize, network and long folders, Unicode, interrupt, 512 KiB replay, child cleanup, redirected daemon output | Input methods for other languages |
 | Daemon crash | Pass | Twelve acknowledged edits kept, dead terminal reported, new terminal opened | Power loss |
 | Sandbox | Pass | No host drives, desktop, WSL interop or network. Two profiles stayed separate. Stopping Station closed the private browser | Live websites and sign-in |
 | T3 OS browser jobs | Pass | Original image checksum, authenticated offline job, cancellation, crash recovery, mixed queue with Mini | Sleep and drive removal |
-| T3 OS resources | Pass | Fixed 4096 MiB, dynamic up to 8960 MiB with acknowledged changes, five consecutive full-size graphics runs | Runs lasting hours, resizing under natural memory pressure |
+| T3 OS resources | Pass | Fixed 4096 MiB, dynamic up to 8960 MiB with acknowledged changes, resizing under real memory pressure, repeated full-size graphics runs | Runs lasting many hours. Shrinking limits growth but cannot return used memory |
 | T3 OS graphics | Pass | Pixel readback on Radeon and RTX 4050 | CUDA, direct GPU assignment, browser acceleration |
 | T3 OS console | Partial | Login prompt, guest keyboard device, saved disk across two full-size boots, forced exit and recovery | Typing in the window with a physical keyboard, signing in to the guest |
-| Mini | Pass | Both slots, pause, stale scratch cleanup, first launch from a packaged app | Sustained load |
+| Mini | Pass | Both slots, byte-exact large output, pause, stale scratch cleanup, first launch from a packaged app | Severe host memory pressure |
 | Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Unattended scheduling |
 | Local inference | Pass | Queued GPU completion, worker termination, approval and refusal | Larger models |
 | Claude Code, Codex, OpenCode | Pass | Live prompt with the signed-in account. Each recorded a task in the selected project | Interactive approval prompts |
@@ -30,6 +30,9 @@ This is a preview. Keep the original Fedora environment.
 
 ## Fixed while testing
 
+- **Mini results could lose characters and still be accepted.** Repeat any earlier Windows Mini job whose exact output matters.
+- T3 OS was stopped when Navi resized it, usually when memory was already low.
+- Mini guests sometimes panicked while booting on a busy PC.
 - Terminals no longer exit when the daemon's output is redirected.
 - Starting Station again after a clean exit took about 2 seconds longer than needed. The median is now 50 ms instead of 2058 ms.
 - OpenCode 2 lost Navi's project tools because it used a shared server. Linked launches now use a private one.
