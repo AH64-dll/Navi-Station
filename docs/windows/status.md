@@ -43,7 +43,7 @@ This is a preview. Keep the original Fedora environment.
 
 ## Measurements
 
-One run of `windows/benchmark.py` using an unoptimized build. Compare only with later runs on the same PC. No Linux reference was measured.
+The table shows one run of `windows/benchmark.py` using an unoptimized build. Compare only with later runs on the same PC. No Linux reference was measured.
 
 | Measurement | Median | 95th percentile |
 |---|---|---|
@@ -51,6 +51,10 @@ One run of `windows/benchmark.py` using an unoptimized build. Compare only with 
 | Start with an existing profile | 50 ms | 64 ms |
 | Status request including client start | 23 ms | 35 ms |
 | Terminal command including two client starts | 45 ms | 93 ms |
+
+`windows/interface_benchmark.js` opened the packaged interface five times on this PC's screen. It was ready 1.1 s after launch at the median and 2.5 s the first time. Across 2,880 frames the median gap was 6.9 ms, the 99th percentile 7.5 ms and the longest 20.6 ms. The test window is transparent, so this measures drawing without other activity in the window.
+
+Windows speech generated a two second phrase in 30 ms and recognized it in 18 ms at the median of 12 rounds. The first round took 370 and 228 ms. No sound was played or recorded, so microphone and speaker delay are not included. Battery use was not measured.
 
 Idle Station used 0.23% of one core and 2.1 MiB of private memory over 60 seconds, excluding the interface.
 
