@@ -25,7 +25,12 @@ os.environ["PATH"] = r"C:\Program Files\Git\usr\bin;" + os.environ["PATH"]
 q = here.parent / "qemu"
 runner = here.parent / "navi-vm.exe"
 local = Path(os.environ["LOCALAPPDATA"])
-root = Path(os.environ.get("NAVI_VM_ROOT", (local / "Navi/t3").resolve()))
+if "NAVI_VM_ROOT" in os.environ:
+    root = Path(os.environ["NAVI_VM_ROOT"])
+else:
+    # A packaged parent app redirects this folder only once it exists.
+    (local / "Navi/t3").mkdir(parents=True, exist_ok=True)
+    root = (local / "Navi/t3").resolve()
 layer = root / "acer-bridge-v1.qcow2"
 if not layer.exists() and "NAVI_VM_ROOT" not in os.environ:
     # An unpackaged launch can see a different LocalAppData than Codex.

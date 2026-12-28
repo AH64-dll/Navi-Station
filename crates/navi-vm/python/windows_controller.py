@@ -12,7 +12,11 @@ import time
 import uuid
 from contextlib import contextmanager
 
-BASE = (Path(os.environ["LOCALAPPDATA"]) / "Navi").resolve()
+BASE = Path(os.environ["LOCALAPPDATA"]) / "Navi"
+# A packaged parent app redirects this folder only once it exists. Create it first
+# so later link checks compare the final path.
+BASE.mkdir(parents=True, exist_ok=True)
+BASE = BASE.resolve()
 ROOT = Path(os.environ.get("NAVI_VM_ROOT", BASE / "t3"))
 MINI = Path(os.environ.get("NAVI_MINI_ROOT", BASE / "mini"))
 BIN = Path(sys.argv[1]).resolve()
@@ -87,6 +91,20 @@ def exclusive(slot):
         finally:
             f.seek(0)
             msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def sweep(before):
+    """Remove boot scratch left by a killed Mini. Jobs cannot run for an hour."""
+    for folder in MINI.glob("tmp*"):
+        try:
+            info = folder.lstat()
+            if (info.st_file_attributes & 0x400 or not folder.is_dir() or info.st_mtime > before
+                    or [item.name for item in folder.iterdir()] != ["boot"]):
+                continue
+            (folder / "boot").unlink()
+            folder.rmdir()
+        except OSError:
+            continue
 
 
 def main():
@@ -164,6 +182,7 @@ def main():
     if not code.strip() or len(code) > 65536:
         raise ValueError("Expected a non-empty program of at most 64 KiB")
     with exclusive(opts.slot):
+        sweep(time.time() - 3600)
         status = checks()["mini"]
         if not status["ready"] or shutil.disk_usage(MINI).free < 128 * 1024**2:
             raise RuntimeError(f"Mini unavailable: {status}")
