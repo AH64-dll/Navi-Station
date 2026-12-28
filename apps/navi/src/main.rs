@@ -1887,10 +1887,15 @@ fn serve() -> Result<()> {
     attachment_snapshots::cleanup(&app.state.lock().unwrap().db, &app.runtime, None)?;
     platform::install_termination_handler(&TERMINATE);
     let watchdog = Arc::clone(&app);
+    let mut retire = Some(listener.retire_on_exit());
     std::thread::spawn(move || {
         loop {
             if TERMINATE.load(Ordering::SeqCst) {
                 watchdog.shutdown();
+                // The daemon lock is still held, so no successor has bound yet.
+                if let Some(retire) = retire.take() {
+                    retire();
+                }
                 std::process::exit(0);
             }
             std::thread::sleep(Duration::from_millis(100));

@@ -532,6 +532,17 @@ impl LocalListener {
         }
     }
 
+    /// Cleanup for exits that skip destructors. A leftover Windows endpoint costs
+    /// the next launch two seconds because loopback connects retry before failing.
+    pub fn retire_on_exit(&self) -> impl FnOnce() + Send + 'static {
+        #[cfg(windows)]
+        let (path, descriptor) = (self.path.clone(), self.descriptor.clone());
+        move || {
+            #[cfg(windows)]
+            retire_descriptor(&path, &descriptor);
+        }
+    }
+
     pub fn accept_authenticated(&self) -> io::Result<LocalStream> {
         #[cfg(unix)]
         {
@@ -566,16 +577,22 @@ impl LocalListener {
     }
 }
 
+/// Remove the endpoint file only if it still describes this listener.
+#[cfg(windows)]
+fn retire_descriptor(path: &Path, descriptor: &str) {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && meta.file_type().is_file()
+        && !meta.file_type().is_symlink()
+        && fs::read_to_string(path).ok().as_deref() == Some(descriptor)
+    {
+        let _ = fs::remove_file(path);
+    }
+}
+
 #[cfg(windows)]
 impl Drop for LocalListener {
     fn drop(&mut self) {
-        if let Ok(meta) = fs::symlink_metadata(&self.path)
-            && meta.file_type().is_file()
-            && !meta.file_type().is_symlink()
-            && fs::read_to_string(&self.path).ok().as_deref() == Some(self.descriptor.as_str())
-        {
-            let _ = fs::remove_file(&self.path);
-        }
+        retire_descriptor(&self.path, &self.descriptor);
     }
 }
 

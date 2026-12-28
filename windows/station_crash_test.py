@@ -89,6 +89,8 @@ with tempfile.TemporaryDirectory(prefix="Navi crash ") as tmp:
         rpc("session_kill", id=fresh)
         rpc("station_exit", confirm=True)
         assert proc.wait(15) == 0
+        # A leftover endpoint delays the next launch by two seconds.
+        assert not (home / "runtime/station.sock").exists()
         with closing(sqlite3.connect(home / "data/station.sqlite3")) as db:
             migrate.verify(db)
             assert db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 12
