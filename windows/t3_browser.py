@@ -487,7 +487,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                     run.stat().st_size > budget
                     or available() < 1500
                     or shutil.disk_usage(root).free < 1024**3
-                    or log.tell() > 8 * 1024**2
+                    or os.fstat(log.fileno()).st_size > 8 * 1024**2
                 ):
                     raise RuntimeError("Stopping T3 under resource pressure")
                 if time.monotonic() - last > 5:

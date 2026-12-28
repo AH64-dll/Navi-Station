@@ -34,7 +34,7 @@ jobs:
           $env:TEMP=$env:TMP=$env:RUNNER_TEMP
           $env:NAVI_TEST_PACKAGE="$env:RUNNER_TEMP\Navi preview"
           .\windows\package.ps1 -Sdk "$env:RUNNER_TEMP\Microsoft.Web.WebView2.1.0.3537.50" -Destination $env:NAVI_TEST_PACKAGE
-          foreach($test in @('base_package_test','installer_test','transport_test','browser_test','connect_test','migration_test','migration_edit_test','upgrade_test','resource_test','acer_test','session_test','station_crash_test')){
+          foreach($test in @('base_package_test','installer_test','transport_test','browser_test','connect_test','migration_test','migration_edit_test','upgrade_test','resource_test','acer_test','session_test','path_test','station_crash_test')){
             python -B "windows/$test.py"
             if($LASTEXITCODE){ throw $test }
           }

@@ -186,7 +186,9 @@ def launch(request):
             "-initrd",
             str(initrd),
             "-append",
-            "console=ttyS0,115200 quiet loglevel=3 panic=1 rdinit=/init random.trust_cpu=on",
+            "console=ttyS0,115200 quiet loglevel=3 panic=1 rdinit=/init random.trust_cpu=on"
+            # A busy host can miss the one-time boot timer check, which panics the guest.
+            " no_timer_check",
         ]
         stop = home / ("stop-" + request["generation"])
         with tempfile.TemporaryFile(dir=d) as serial:
@@ -204,7 +206,9 @@ def launch(request):
                             raise RuntimeError("Mini stopped")
                         if time.monotonic() - start > 65:
                             raise TimeoutError("Software guest timed out")
-                        if serial.tell() > 1024 * 1024:
+                        # QEMU shares this handle. On Windows tell() also rewrites the
+                        # file position, which overwrote guest output.
+                        if os.fstat(serial.fileno()).st_size > 1024 * 1024:
                             raise RuntimeError("Guest output limit")
                         time.sleep(0.1)
                 finally:

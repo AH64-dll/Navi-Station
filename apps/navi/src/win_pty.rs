@@ -427,6 +427,11 @@ impl WinSessionManager {
             .map(Path::new)
             .filter(|plain| fs::canonicalize(plain).as_deref().ok() == Some(cwd))
             .unwrap_or(cwd);
+        // CreateProcess rejects longer working directories even with a verbatim prefix.
+        let shown = cwd.to_string_lossy();
+        if shown.strip_prefix(r"\\?\").unwrap_or(&shown).encode_utf16().count() > 258 {
+            return Err("Windows cannot start programs in a folder path longer than 258 characters. Move the project to a shorter path.".into());
+        }
 
         // Pre-create log file for append streaming.
         if let Some(parent) = log_path.parent() {

@@ -34,3 +34,15 @@ with tempfile.TemporaryDirectory(prefix="navi-test-") as tmp:
         print("Mini",slot,result["kernel"],result["elapsed_ms"])
     assert {p.name for p in scratch.iterdir() if p.is_dir()}=={"tmpfresh","tmpother","keep"}
     print("Stale Mini scratch cleanup passed")
+    # Large output from both slots together must arrive byte for byte.
+    from concurrent.futures import ThreadPoolExecutor
+    from hashlib import sha256
+    program="from hashlib import sha256\nprint(''.join(sha256(str(i).encode()).hexdigest() for i in range(300)))"
+    expected=''.join(sha256(str(i).encode()).hexdigest() for i in range(300))
+    def large(slot):
+        for _ in range(4):
+            receipt=vm("mini","--slot",str(slot),"--confirm",data=program)
+            assert json.loads(Path(receipt["artifact"]).read_text())["output"].strip()==expected,"Mini output was altered"
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(large,[1,2]))
+    print("Mini output integrity passed")

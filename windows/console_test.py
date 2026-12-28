@@ -91,6 +91,35 @@ def command(*args, ok=True):
         return json.loads(result.stdout)
 
 
+def pressure():
+    """Use up spare host memory, then release it, and watch a dynamic guest follow."""
+    def until(check, what):
+        for _ in range(60):
+            state = command("status")
+            assert state["state"] == "running", state
+            if check(state):
+                return state
+            time.sleep(1.5)
+        raise AssertionError(what)
+
+    start = command("status")
+    ceiling = start["ceiling_mib"]
+    assert start["dynamic"] and ceiling > 4096, "Need a dynamic guest above its 4096 MiB floor"
+    until(lambda state: state["memory_mib"] == ceiling, "Guest did not start at its full size")
+    ballast = []
+    try:
+        # Navi shrinks the guest below 4096 MiB free and stops it below 1500 MiB.
+        while command("telemetry")["available_mib"] > 3700:
+            ballast.append(bytearray(os.urandom(4096) * (128 * 256)))
+            assert len(ballast) < 200
+        low = until(lambda state: state["memory_mib"] < ceiling, "Guest kept its memory under pressure")
+        print("Under pressure", low["memory_mib"], "of", ceiling, "MiB with", low["available_mib"], "free", flush=True)
+    finally:
+        ballast.clear()
+    back = until(lambda state: state["memory_mib"] == ceiling, "Guest did not grow back")
+    print("After release", back["memory_mib"], "MiB with", back["available_mib"], "free", flush=True)
+
+
 def run(persistent=False, recovery=None):
     if persistent:
         for _ in range(75):
@@ -167,6 +196,8 @@ def run(persistent=False, recovery=None):
             assert kernel.WaitForSingleObject(proc, 1500) != 0
             if windows() and command("status").get("elapsed_seconds", 0) >= 35:
                 break
+        if "--pressure" in sys.argv:
+            pressure()
         state = command("status")
         print(windows(), state, flush=True)
         assert windows() and state["generation"] == generation and state["overlay_bytes"] > 0
