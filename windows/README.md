@@ -138,7 +138,21 @@ In Settings → General → Virtual machine resources, expand VM activity and qu
 
 For a reviewed Python assignment, pipe UTF-8 code to enqueue --kind python and dispatch with --slot 1 or --slot 2. Inspect the exact code with queue --task before confirming. The goal stays in the private SQLite database while queued. Do not include credentials. A T3 fixture cannot target Mini. A failed claimed assignment requires review. The controller never retries it automatically.
 
-Add --project-id with the exact ID of a running personal Station project when enqueuing to receive a review task on completion. The acknowledgement contains metadata only. Use vm sync-pending to retry delivery after Station returns. To cancel an unclaimed task, run vm cancel --task with its ID and --confirm. Text providers and autonomous paid planning are unavailable in this preview.
+Add --project-id with the exact ID of a running personal Station project when enqueuing to receive a review task on completion. The acknowledgement contains metadata only. Use vm sync-pending to retry delivery after Station returns. To cancel an unclaimed task, run vm cancel --task with its ID and --confirm. Remote text providers and autonomous paid planning are unavailable in this preview.
+
+### Reviewed batches on Windows
+
+Use a trusted local GGUF file for text tasks. The prompt limit is 1,536 UTF-8 bytes. Text completions stay in the private VM profile under `local-jobs`. Review every task before confirming.
+
+    $a = 'print(6 * 7)' | .\navid.exe vm enqueue --kind python | ConvertFrom-Json
+    $b = 'Write a greeting' | .\navid.exe vm enqueue --kind text | ConvertFrom-Json
+    .\navid.exe vm queue --task $a.id
+    .\navid.exe vm queue --task $b.id
+    .\navid.exe vm batch --task $a.id --task $b.id --model $model --confirm
+
+Select 1–32 distinct queued IDs in execution order. Python uses Mini slot 1 by default or the selected --slot. Fixture tasks use T3 and accept --diagnostic or --graphics. Only text jobs use --model. A single text job also supports vm dispatch --task ID --model FILE --confirm.
+
+The controller validates the entire list before starting. Each runtime claims one assignment at a time. A pause between jobs, a failure or a review result stops the batch. Inspect the queue before confirming any remaining jobs. New arrivals are never appended and previously claimed work is never retried automatically.
 
 ## Optional desktop browser connection
 

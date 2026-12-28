@@ -22,10 +22,14 @@ Use Windows PowerShell, stable Rust with x86_64-pc-windows-gnullvm, LLVM MinGW t
     node windows/extension_test.js
     python windows/connect_test.py
     python windows/lifecycle_test.py
+    python -I -B windows/batch_test.py
     python windows/queue_test.py --t3
+    python windows/queue_recovery_test.py
     python windows/session_test.py
 
 Use a clean non-elevated test account without custom NAVI_* overrides. The tests create a disposable host profile, launch a hidden WebView2, run reviewed calculations in Mini and PowerShell, and close the test processes. The host test retains screenshots in its temporary profile. Tests do not use personal provider logins.
+
+Run `python -I -B windows/queue_test.py` without `--t3` for Mini and Station only. Set `NAVI_TEST_MODEL` to a trusted local GGUF file to include a real queued inference. The optional `--t3` test requires the read-only Acer installation and compatibility layer and runs a mixed T3 and Mini batch. The recovery test races both Mini slots for one assignment while its disposable Station daemon is offline, then checks receipt delivery and acknowledgement across two restarts.
 
 ## Evidence and outstanding work
 

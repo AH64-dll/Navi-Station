@@ -37,6 +37,12 @@ The new checker verified the complete original hash. A private mount namespace t
 The earlier AMD, NVIDIA and Auto receipts record individual diagnostic runs. Their durations do not establish comparative performance. The private machine-local compatibility layers, original disk and Sandbox runtime are external dependencies. The Windows package alone cannot reproduce this environment on another PC.
 
 
+## Windows queue follow-up
+
+The local GNU LLVM debug build of navid and navi-vm passed the reviewed batch tests on disposable profiles. Real Mini jobs returned 63 and 42 in the requested order. A failing program moved to review and the next job stayed queued. A separate queued SmolLM 135M inference returned a nonempty completion. The two-slot race produced one successful claim while Station was offline. Pending delivery succeeded after restart and the acknowledgement survived another restart.
+
+Three isolated tests covered pause between tasks, mixed runtime option routing and failure during local inference. These tests substitute individual runtime calls. The mixed WHPX T3 and Mini run still needs adequate verified scratch storage. Abrupt termination during an active claim, remote provider scheduling and the release installer remain unqualified. These changes have not been incorporated into the earlier preview ZIP.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

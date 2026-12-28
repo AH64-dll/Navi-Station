@@ -48,13 +48,53 @@ with tempfile.TemporaryDirectory() as tmp:
         vm("dispatch","--task",tid,"--slot","1","--confirm",ok=False)
         assert vm("queue","--task",tid)["goal"] is None
         print("Mini assignment, Station project sync, deduplication, budget and inbox passed",flush=True)
+        def enqueue(code):
+            return vm("enqueue","--kind","python","--project-id",pid,data=code)["id"]
+        first=enqueue("print(20+22)")
+        second=enqueue("print(7*9)")
+        failed=enqueue("raise ValueError('review')")
+        last=enqueue("print('pending')")
+        prompt=vm("enqueue","--kind","text",data="Write a greeting")["id"]
+        def batch(*ids,ok=True,extra=()):
+            args=[arg for task in ids for arg in ("--task",task)]
+            return vm("batch","--confirm",*args,*extra,ok=ok)
+        vm("batch","--task",first,ok=False)
+        batch(first,first,ok=False)
+        batch(first,tid,ok=False)
+        batch(first,prompt,ok=False)
+        batch(*[f"{n:032x}" for n in range(33)],ok=False)
+        vm("pause")
+        batch(first,second,ok=False)
+        vm("resume")
+        assert vm("queue","--task",first)["state"]=="queued"
+        result=batch(second,first,failed,last,extra=("--slot","2"))
+        receipts=result["receipts"]
+        assert [r["id"] for r in receipts]==[second,first,failed]
+        assert [r["state"] for r in receipts]==["completed","completed","review"]
+        assert [json.loads(Path(r["artifact"]).read_bytes())["output"].strip()
+                for r in receipts[:2]]==["63","42"]
+        assert all(r["station"]["task_id"]=="tsk-vm-"+r["id"] for r in receipts)
+        assert result["remaining"]==1 and vm("queue","--task",last)["state"]=="queued"
+        batch(last,first,ok=False)
+        assert vm("queue","--task",last)["state"]=="queued"
+        print("Batch preflight, ordering, review stop and replay refusal passed",flush=True)
+        if os.getenv("NAVI_TEST_MODEL"):
+            result=batch(prompt,extra=("--model",os.environ["NAVI_TEST_MODEL"]))
+            receipt=result["receipts"][0]
+            assert receipt["state"]=="completed"
+            artifact=json.loads(Path(receipt["artifact"]).read_bytes())
+            assert artifact["id"]==prompt and artifact["text"].strip()
+            print("Queued local inference passed",flush=True)
         if "--t3" in sys.argv:
             shutil.copyfile(t3_browser.layer,root/t3_browser.layer.name)
             tid=vm("enqueue","--kind","fixture","--project-id",pid)["id"]
-            result=vm("dispatch","--task",tid,"--confirm","--diagnostic")
-            assert result["job"]["id"]==tid and result["assignment"]["state"]=="completed"
-            assert result["station"]["task_id"]=="tsk-vm-"+tid
-            assert vm("queue","--task",tid)["generation"]==result["generation"]
+            mixed=batch(tid,last,extra=("--diagnostic",))
+            assert [r["state"] for r in mixed["receipts"]]==["completed","completed"]
+            first_result=mixed["receipts"][0]
+            receipt=json.loads(Path(first_result["artifact"]).with_name("receipt.json").read_bytes())
+            assert receipt["job"]["id"]==tid and first_result["id"]==tid
+            assert first_result["station"]["task_id"]=="tsk-vm-"+tid
+            assert vm("queue","--task",tid)["generation"]==receipt["generation"]
             vm("dispatch","--task",tid,"--confirm","--diagnostic",ok=False)
             print("T3 assignment, authenticated result and project acknowledgement passed")
     finally:

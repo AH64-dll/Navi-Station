@@ -169,7 +169,7 @@ fn main() -> Result<()> {
     let argv: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = argv.iter().map(String::as_str).collect();
     #[cfg(windows)]
-    if matches!(args.first(),Some(&("queue"|"enqueue"|"dispatch"|"cancel"|"windows-event"|"events"|"inbox"|"budget"|"usage"|"reconcile"|"sync"|"sync-pending"|"dashboard"))) {
+    if matches!(args.first(),Some(&("queue"|"enqueue"|"batch"|"dispatch"|"cancel"|"windows-event"|"events"|"inbox"|"budget"|"usage"|"reconcile"|"sync"|"sync-pending"|"dashboard"))) {
         let helper=std::env::current_exe()?.with_file_name("t3").join("windows_queue.py");
         ensure!(helper.is_file(),"Windows queue tools are missing");
         let op=if args[0]=="windows-event" {"event"} else {args[0]};

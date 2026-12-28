@@ -1,0 +1,89 @@
+"""Race two Mini slots for one task and deliver its receipt after Station restarts."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+
+
+pkg = Path(os.environ["NAVI_TEST_PACKAGE"]).resolve()
+exe = pkg / "navid.exe"
+
+
+def call(*args, data=""):
+    return json.loads(subprocess.check_output(
+        [exe, *args], env=env, input=data.encode(), timeout=30
+    ))
+
+
+def rpc(op, **params):
+    reply = call("rpc", json.dumps(dict(op=op, params=params)))
+    assert reply["ok"], reply.get("error")
+    return reply["result"]
+
+
+@contextmanager
+def station():
+    proc = subprocess.Popen([exe, "serve"], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        for _ in range(100):
+            assert proc.poll() is None
+            if (home / "runtime/station.sock").exists():
+                break
+            time.sleep(.1)
+        else:
+            raise TimeoutError("No Station endpoint")
+        yield
+        rpc("station_exit", confirm=True)
+        proc.wait(10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp).resolve()
+    root = home / "vm"
+    root.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NAVI_")}
+    env.update(NAVI_VM_ROOT=str(root), NAVI_WINDOWS_HOME=str(home), NAVI_APP_DIR=str(pkg / "app"))
+    project = home / "sample"
+    project.mkdir()
+    with station():
+        pid = rpc("project_add", name="Sample", path=str(project))["project"]["id"]
+        tid = call("vm", "enqueue", "--kind", "python", "--project-id", pid,
+                   data="print(7*6)")["id"]
+
+    attempts = []
+    try:
+        for slot in ("1", "2"):
+            attempts.append(subprocess.Popen(
+                [exe, "vm", "batch", "--confirm", "--slot", slot, "--task", tid],
+                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            ))
+        outputs = [p.communicate(timeout=180) for p in attempts]
+    finally:
+        for p in attempts:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+    winners = [json.loads(out) for proc, (out, _) in zip(attempts, outputs) if proc.returncode == 0]
+    assert len(winners) == 1, [err[-300:] for _, err in outputs]
+    receipt = winners[0]["receipts"][0]
+    assert receipt["id"] == tid and receipt["state"] == "completed"
+    assert receipt["station"]["pending"]
+    assert json.loads(Path(receipt["artifact"]).read_bytes())["output"].strip() == "42"
+    assert call("vm", "sync-pending")["pending_in_batch"] == [tid]
+    with station():
+        delivered = call("vm", "sync-pending")["delivered"]
+        assert [r["task_id"] for r in delivered] == ["tsk-vm-" + tid]
+        assert not call("vm", "sync-pending")["delivered"]
+        assert call("vm", "sync", "--task", tid)["task_id"] == "tsk-vm-" + tid
+    with station():
+        assert call("vm", "sync-pending") == {"delivered": [], "pending_in_batch": []}
+        assert call("vm", "queue", "--task", tid)["state"] == "completed"
+    print("Single claim, offline completion, restart delivery and durable acknowledgement passed")

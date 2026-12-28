@@ -46,10 +46,57 @@ def relay(project, **fields):
 station.request = relay
 
 
+def validate_text(row, model):
+    if not model or model.suffix.lower() != ".gguf" or not model.is_file():
+        raise ValueError("Select a trusted GGUF model with --model")
+    with model.open("rb") as stream:
+        if stream.read(4) != b"GGUF":
+            raise ValueError("Invalid GGUF model")
+    prompt = row["goal"].encode()
+    if not prompt.strip() or len(prompt) > 1536 or b"\0" in prompt:
+        raise ValueError("Expected a nonempty prompt up to 1536 UTF-8 bytes")
+    return prompt
+
+
+def local_task(row, model):
+    prompt = validate_text(row, model)
+    generation = uuid.uuid4().hex
+    folder = root / "local-jobs" / generation
+    if folder.resolve() != folder:
+        raise ValueError("Unexpected local results link")
+    folder.mkdir(parents=True, exist_ok=False)
+    artifact = folder / "result.json"
+    kind, goal = assignments.claim(root, row["id"], generation)
+    try:
+        if kind != "text" or goal != row["goal"]:
+            raise ValueError("Assignment changed")
+        result = json.loads(subprocess.check_output(
+            [runner, "local", "--confirm", "--model", model], input=prompt
+        ))
+        if result.get("runtime") != "windows-local" or not result.get("text"):
+            raise ValueError("Missing local completion")
+        result.update(id=row["id"], generation=generation)
+        t3.publish(artifact, result)
+    except BaseException:
+        assignments.finish(root, row["id"], "review")
+        raise
+    result["artifact"] = str(artifact)
+    result["assignment"] = assignments.finish(root, row["id"], "completed")
+    return result
+
+
 def dispatch(opts):
+    if os.path.lexists(root / ".paused"):
+        raise RuntimeError("Local work paused")
     row = assignments.recent(root, 1, opts.task)
     if row["state"] != "queued":
         raise ValueError("Task has already been claimed or closed")
+    if row["kind"] == "text":
+        if opts.slot or opts.graphics or opts.diagnostic:
+            raise ValueError("Local text tasks cannot use Mini or T3 options")
+        return local_task(row, opts.model)
+    if opts.model:
+        raise ValueError("Only text tasks accept a model")
     if row["kind"] == "fixture":
         if opts.slot:
             raise ValueError("T3 tasks cannot use Mini slots")
@@ -62,6 +109,40 @@ def dispatch(opts):
     return json.loads(subprocess.check_output(cmd, stdin=subprocess.DEVNULL))
 
 
+def batch(opts, tasks):
+    jobs = []
+    for task in tasks:
+        row = assignments.recent(root, 1, task)
+        kind = row["kind"]
+        if row["state"] != "queued" or kind not in ("fixture", "python", "text"):
+            raise ValueError("Every selected task must be queued and supported")
+        if kind == "text":
+            validate_text(row, opts.model)
+        jobs.append((task, kind))
+    kinds = {kind for _, kind in jobs}
+    if ((opts.slot and "python" not in kinds) or (opts.model and "text" not in kinds)
+            or ((opts.graphics or opts.diagnostic) and "fixture" not in kinds)):
+        raise ValueError("Runtime option does not match any selected task")
+    receipts = []
+    for task, kind in jobs:
+        if os.path.lexists(root / ".paused"):
+            break
+        selected = argparse.Namespace(**vars(opts))
+        selected.task = task
+        selected.slot = (opts.slot or 1) if kind == "python" else None
+        selected.model = opts.model if kind == "text" else None
+        if kind != "fixture":
+            selected.graphics = selected.diagnostic = False
+        result = dispatch(selected)
+        assignment = result.get("assignment", {})
+        state = assignment.get("state", "review")
+        receipts.append(dict(id=task, kind=kind, state=state,
+                             artifact=result.get("artifact"), station=station.notify(root, task)))
+        if state != "completed":
+            break
+    return {"receipts": receipts, "remaining": len(jobs) - len(receipts)}
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument(
@@ -70,6 +151,7 @@ def main():
             "queue",
             "enqueue",
             "dispatch",
+            "batch",
             "cancel",
             "event",
             "events",
@@ -82,9 +164,10 @@ def main():
             "dashboard",
         ],
     )
-    parser.add_argument("--task")
+    parser.add_argument("--task", action="append", default=[])
+    parser.add_argument("--model", type=Path)
     parser.add_argument("--confirm", action="store_true")
-    parser.add_argument("--kind", choices=["python", "fixture"])
+    parser.add_argument("--kind", choices=["python", "fixture", "text"])
     parser.add_argument("--project-id")
     parser.add_argument("--count", type=int, default=25)
     parser.add_argument("--daily-limit", type=int, choices=range(21))
@@ -100,16 +183,23 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     if not 1 <= opts.count <= 200:
         parser.error("Count must be 1 to 200")
-    if opts.task and uuid.UUID(hex=opts.task).hex != opts.task:
+    tasks = opts.task
+    if any(uuid.UUID(hex=task).hex != task for task in tasks):
         parser.error("Invalid assignment ID")
+    if cmd == "batch":
+        if not 1 <= len(tasks) <= 32 or len(set(tasks)) != len(tasks):
+            parser.error("Supply 1..32 distinct reviewed task IDs")
+    elif len(tasks) > 1:
+        parser.error("Only batch accepts multiple tasks")
+    opts.task = tasks[0] if tasks else None
     if cmd in ("dispatch", "cancel", "sync") and not opts.task:
         parser.error("Choose --task ID")
-    if cmd in ("dispatch", "cancel") and not opts.confirm:
+    if cmd in ("batch", "dispatch", "cancel") and not opts.confirm:
         parser.error("Review the task and pass --confirm")
     if cmd != "enqueue" and (opts.kind or opts.project_id):
         parser.error("Only enqueue accepts a project or kind")
-    if cmd != "dispatch" and (opts.slot or opts.graphics or opts.diagnostic):
-        parser.error("Only dispatch accepts runtime options")
+    if cmd not in ("dispatch", "batch") and (opts.slot or opts.graphics or opts.diagnostic or opts.model):
+        parser.error("Only dispatch and batch accept runtime options")
     if cmd != "budget" and opts.daily_limit is not None:
         parser.error("Use budget --daily-limit")
     if cmd == "queue":
@@ -160,8 +250,12 @@ def main():
             parser.error("Choose an assignment kind")
         if opts.project_id:
             relay(opts.project_id)
-        code = read_input(65536) if opts.kind == "python" else ""
+        code = "" if opts.kind == "fixture" else read_input(1536 if opts.kind == "text" else 65536)
+        if opts.kind == "text" and "\0" in code:
+            parser.error("Unexpected NUL in prompt")
         return assignments.enqueue(root, opts.kind, code, opts.project_id)
+    if cmd == "batch":
+        return batch(opts, tasks)
     result=dispatch(opts)
     result["station"]=station.notify(root,opts.task)
     return result
