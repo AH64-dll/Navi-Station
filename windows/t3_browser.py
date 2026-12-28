@@ -151,6 +151,8 @@ def worker(gen, folder, proc, graphics, task, attach):
 
 
 def check_base(graphics, console=False):
+    if not console and not (here / "navi-vm-linux").is_file():
+        raise RuntimeError("Missing optional T3 guest worker. Install the T3 package to run fixtures.")
     selected = layer.with_name("acer-render-v2.qcow2") if graphics else layer
     expected = (
         "4d92420e704b423cb42acb016e6eca8038bb1c7575925766364cbb8a6599931a"

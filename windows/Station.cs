@@ -267,6 +267,24 @@ partial class Station : Form {
                 var check=await core.ExecuteScriptAsync("({host:!!window.navi,scene:!!window.naviScene,ready:!document.body.classList.contains('booting'),status:!!snapshot})");
                 File.WriteAllText(Path.Combine(Home,"check.json"),check);
                 if(i>12 && check.Contains("\"scene\":true") && check.Contains("\"ready\":true") && check.Contains("\"status\":true")){
+                    var reconnect=Environment.GetEnvironmentVariable("NAVI_TEST_RECONNECT");
+                    if(!String.IsNullOrEmpty(reconnect)){
+                        var id=Json().Serialize(reconnect);
+                        var marker=Environment.GetEnvironmentVariable("NAVI_TEST_SECOND")=="1"?"80429":"67321";
+                        for(int attempt=0;attempt<50;attempt++){
+                            var found=await core.ExecuteScriptAsync(
+                                "(()=>{const s=snapshot?.sessions?.find(s=>s.id==="+id+"&&s.running&&s.profile==='terminal');"+
+                                "if(!s)return false;if(termSession!==s.id)openTerminal(s);"+
+                                "if(!terminalAttached||!term)return false;const b=term.buffer.active;"+
+                                "for(let n=0;n<b.length;n++){if(b.getLine(n)?.translateToString(true).includes('"+marker+"'))return true;}return false;})()");
+                            if(found=="true"){
+                                File.WriteAllText(Path.Combine(Home,"reconnected.txt"),reconnect+" "+marker);
+                                Close();return;
+                            }
+                            await Task.Delay(150);
+                        }
+                        Fail("Session output missing from WebView2 terminal");return;
+                    }
                     using(var stream=File.Create(Path.Combine(Home,"station.png")))
                         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
                     var draft=await core.ExecuteScriptAsync("(()=>{const f=commandInput(),previous=f.value; f.value='Existing';window.dispatchEvent(new CustomEvent('navi-dictation',{detail:{text:'test draft'}}));const ok=windowsSpeech&&f.value==='Existing test draft'&&!dictating&&!readAloud;f.value=previous;f.dispatchEvent(new Event('input',{bubbles:true}));return ok})()");

@@ -63,7 +63,8 @@ def checks():
                   mini=dict(ready=all(mini.values()), checks=mini, network=False),
                   t3=dict(ready=False, sealed_base=(ROOT / "base.qcow2").is_file(),
                           storage=space >= 64 * 1024**3,
-                          fixture=(BIN.parent / "t3" / "t3_browser.py").is_file(),
+                          fixture=all((BIN.parent / "t3" / f).is_file()
+                                      for f in ("t3_browser.py", "navi-vm-linux")),
                           reason="Offline T3 browser and virtual graphics tests only. General sessions are not qualified."))
     try:
         n, memory = browser_plan(prefs, *windows_memory(), cpu)

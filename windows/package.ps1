@@ -2,19 +2,24 @@ param([string]$Sdk,[string]$Destination,[string]$Qemu,[string]$Llama,[string]$Mi
 $ErrorActionPreference='Stop'
 $dst=[IO.Path]::GetFullPath($Destination)
 $Sdk=[IO.Path]::GetFullPath($Sdk)
+$target=if($env:CARGO_TARGET_DIR){[IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)}else{Join-Path $PSScriptRoot '..\target'}
+$bin=Join-Path $target 'debug'
 Push-Location "$PSScriptRoot\.."
 try {
 New-Item -ItemType Directory -Force $dst,"$dst\app" | Out-Null
-Copy-Item "$Sdk/lib/net462/Microsoft.Web.WebView2.Core.dll","$Sdk/lib/net462/Microsoft.Web.WebView2.WinForms.dll","$Sdk/runtimes/win-x64/native/WebView2Loader.dll","windows/bridge.js","target/debug/navid.exe","target/debug/navi-vm.exe" $dst -Force
+Copy-Item "$Sdk/lib/net462/Microsoft.Web.WebView2.Core.dll","$Sdk/lib/net462/Microsoft.Web.WebView2.WinForms.dll","$Sdk/runtimes/win-x64/native/WebView2Loader.dll","windows/bridge.js","$bin/navid.exe","$bin/navi-vm.exe" $dst -Force
 Copy-Item "$Sdk/LICENSE.txt" "$dst/WebView2-LICENSE.txt"
 Copy-Item "$Sdk/NOTICE.txt" "$dst/WebView2-NOTICE.txt"
 Copy-Item LICENSE,windows/README.md,windows/migrate.py $dst
 New-Item -ItemType Directory -Force "$dst/sandbox" | Out-Null
 Copy-Item windows/sandbox.py,windows/private_display.py,apps/navi/scripts/workspace.py,apps/navi/scripts/workspace_practice.py,apps/navi/scripts/workspace_browser.py,apps/navi/scripts/workspace_window.py,apps/navi/scripts/workspace_guest_browser.py "$dst/sandbox"
+# Mini, local assignments and Station use these controllers without a guest image.
+New-Item -ItemType Directory -Force "$dst/t3" | Out-Null
+Copy-Item windows/windows_queue.py,crates/navi-vm/python/assignments.py,crates/navi-vm/python/activity.py,crates/navi-vm/python/meter.py,crates/navi-vm/python/station.py "$dst/t3"
+Copy-Item windows/acer.py,windows/t3_browser.py,windows/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py "$dst/t3"
 if($T3){
     New-Item -ItemType Directory -Force "$dst/t3/pycdlib" | Out-Null
-    Copy-Item windows/windows_queue.py,crates/navi-vm/python/assignments.py,crates/navi-vm/python/activity.py,crates/navi-vm/python/meter.py,crates/navi-vm/python/station.py "$dst/t3"
-    Copy-Item windows/acer.py,windows/t3_browser.py,windows/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py,"$T3/navi-vm-linux" "$dst/t3"
+    Copy-Item "$T3/navi-vm-linux" "$dst/t3"
     Copy-Item "$T3/iso-lib/pycdlib/*.py" "$dst/t3/pycdlib"
     Copy-Item "$T3/iso-lib/pycdlib-1.14.0.dist-info/COPYING" "$dst/t3/pycdlib/COPYING"
 }
@@ -32,9 +37,9 @@ if($Mini) {
     Copy-Item "$Mini/vmlinuz","$Mini/base.cpio" "$dst/mini"
 }
 Copy-Item apps/navi/ui,apps/navi/browser,apps/navi/station_launcher.py,apps/navi/config "$dst\app" -Recurse -Force
-Copy-Item target/debug/navid.exe "$dst/NaviBrowserHost.exe" -Force
+Copy-Item "$bin/navid.exe" "$dst/NaviBrowserHost.exe" -Force
 Copy-Item skills $dst -Recurse -Force
-if(Test-Path target/debug/anu-bot.exe){Copy-Item target/debug/anu-bot.exe $dst -Force}
+if(Test-Path "$bin/anu-bot.exe"){Copy-Item "$bin/anu-bot.exe" $dst -Force}
 Copy-Item windows/browser-host.ps1 $dst
 python.exe -I -B windows/browser_package.py $dst
 if($LASTEXITCODE){throw 'Browser package failed'}

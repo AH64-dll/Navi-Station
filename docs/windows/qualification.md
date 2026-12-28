@@ -16,7 +16,7 @@ The new checker verified the complete original hash. A private mount namespace t
 
 | Area | Observed result | Still open |
 | --- | --- | --- |
-| Station | WebView2 scene, daemon status, Settings persistence, pause and resume passed. PowerShell terminal input, resize, output and shutdown passed. | Long sessions, accessibility, multiple displays, reconnect and recovery |
+| Station | WebView2 scene, daemon status, Settings persistence, pause and resume passed. PowerShell terminal input, resize, output and shutdown passed. | Long sessions, accessibility, multiple displays and daemon crash recovery |
 | T3 OS | Original base with separate compatibility and scratch layers booted under WHPX. Authenticated offline browser job returned the expected image. | Sustained jobs, sleep and drive loss |
 | Temporary T3 console | Original base booted with an isolated SDL login window, 4 vCPUs and 1280 MiB. The guest login prompt matched the earlier capture. Two keyboard events produced a guest echo without Enter. Pause, duplicate refusal, stale stop refusal, targeted shutdown and overlay cleanup passed. Killing the disposable controller closed QEMU and released the lock. | Authenticated login, desktop software, in-guest file editing and standard-size interactive testing remain open. |
 | Saved T3 console | Two 1280 MiB WHPX boots used one disposable profile. First validated disk measured 34,603,008 bytes. The next boot copied it and produced a different validated disk. A forced controller exit during startup left a pending disk. Recovery preserved the interrupted file byte for byte and completed a new boot and save. Synthetic QCOW2 tests covered exact copies, corruption, rollback, wrong base and low space. | Guest login and user file checks, interruption during active writes, and a physical power failure remain untested. |
@@ -49,7 +49,7 @@ Forced controller shutdown during a diagnostic T3 assignment terminated both the
 
 ## Windows terminal follow-up
 
-The local GNU LLVM build passed 77 Station tests. The packaged daemon test exercised resize, interactive PowerShell input containing accented and Japanese characters, cancellation of a sleeping command, reuse of the shell, incremental output and replay after more than 512 KiB of output. A child shell wrote its PID using a relative path in the selected Unicode project folder and exited when the session was killed. The test covers independent RPC clients. Full WebView2 window reconnection, extended-length paths, UNC shares and long-duration sessions still require testing.
+The local GNU LLVM build passed 77 Station tests. The packaged daemon test exercised resize, interactive PowerShell input containing accented and Japanese characters, cancellation of a sleeping command, reuse of the shell, incremental output and replay after more than 512 KiB of output. A child shell wrote its PID using a relative path in the selected Unicode project folder and exited when the session was killed. The test covers independent RPC clients. Extended-length paths, UNC shares and long-duration sessions still require testing.
 
 ## Local agent follow-up
 
@@ -64,6 +64,12 @@ OpenCode 2.6.7 completed two local inference turns through Station using a tempo
 The follow-up run captured the session ID from OpenCode's structured stdout. After restarting the Station daemon, the test rejected a resume request for another registered folder. Resuming by the original Station row ID produced a second reply in the same OpenCode conversation. The test matched both reported IDs, user messages and reply text against OpenCode's temporary database. All 79 Station tests, the terminal test and the agent discovery test passed.
 
 The model produced unreliable answers during exploratory runs. The two-turn test validates transport and session continuity. It uses disabled tools and no provider account. Interactive OpenCode approval prompts, ID discovery in interactive terminal mode and sessions created outside Station remain unverified.
+
+## Base package and WebView2 reconnect
+
+A local build without the optional guest, QEMU, Mini images or inference runtime passed queue, dashboard and cancellation checks for all three job types. T3 dispatch reported the missing guest worker before claiming the job. The WebView2 settings test, browser framing, Connect loopback, migration fixtures, resource policy tests, simulated Acer checks and PowerShell terminal regression passed on this machine.
+
+Two separate hidden WebView2 launches attached to the same Station-owned PowerShell. The first rendered a computed marker. The second rendered a different result using the variable preserved in PowerShell while the UI was closed. This covers UI process replacement while the daemon remains live. Daemon crash recovery, clean-machine installation and a signed release remain open.
 
 ## Local state
 
