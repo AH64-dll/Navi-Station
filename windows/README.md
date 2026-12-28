@@ -2,6 +2,33 @@
 
 This unsigned x64 development build is for this PC. It is based on the Fedora navi-next source at 4fab9e7d7, the local Windows edits based on 7a6733a and new integration work. Keep the folder together. It includes the recovered Mini guest files and local third-party runtimes for personal testing. Do not redistribute this preview.
 
+## Per-user installation
+
+New preview packages contain `installer.py` and `navi-package.json`. Earlier ZIPs lack these files. Use a trusted, freshly extracted package and Python 3.11 or newer as a standard user. The preview is unsigned. Compare the manifest SHA-256 with a separately trusted build record before running package code. The manifest detects file changes but cannot identify the publisher.
+
+From the extracted package in PowerShell, install or upgrade with the same command. Set `$expected` to the manifest digest from the build record. Close Station, Connect and active VM jobs first.
+
+    python -I -B .\installer.py install --sha256 $expected
+    $setup = Join-Path $env:LOCALAPPDATA 'Programs\Navi Station\installer.py'
+    python -I -B $setup status
+    python -I -B $setup verify
+    python -I -B $setup launch
+
+The installer verifies the source, stages a separate build, checks the copy and changes the active version. Leave room for all retained versions and at least 256 MiB beyond the new payload. Status lists build IDs, versions and manifest digests. Keep the trusted source package for repair.
+
+Start menu and sign-in shortcuts are optional. Use `--mode off` to remove either shortcut.
+
+    python -I -B $setup shortcut --mode on
+    python -I -B $setup startup --mode on
+
+Use the following commands separately as needed. Repair runs from the matching extracted package. Rollback selects the previous verified build. Neither restores project data or reverses database migrations. Back up the profile before upgrading.
+
+    python -I -B .\installer.py repair --sha256 $expected
+    python -I -B $setup rollback
+    python -I -B $setup uninstall --confirm
+
+Uninstall preserves profiles, projects, modified files and unexpected additions. Check the returned list for retained files. The installation folder and empty lock file may remain. The installer does not provision WSL, WHPX, WebView2, Python, private guest media or GPU drivers.
+
 ## Start and exit
 
 Extract the ZIP into a new private folder on an NTFS drive. Open Navi.exe as your regular Windows user. The launch prompt offers Sandbox, This PC or Cancel. This PC runs tools with the permissions of your Windows account. Only open trusted projects and run reviewed commands. The tray menu in This PC offers saved and temporary T3 login consoles and separate automated browser tests. To close the window and retain sessions, use the window close button. To stop sessions and exit, right-click Navi Station in the notification area and choose Quit and stop sessions.

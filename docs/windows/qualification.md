@@ -71,6 +71,12 @@ A local build without the optional guest, QEMU, Mini images or inference runtime
 
 Two separate hidden WebView2 launches attached to the same Station-owned PowerShell. The first rendered a computed marker. The second rendered a different result using the variable preserved in PowerShell while the UI was closed. This covers UI process replacement while the daemon remains live. Daemon crash recovery, clean-machine installation and a signed release remain open.
 
+## Per-user installer preview
+
+An unsigned local base package installed under a disposable Windows profile, verified its inventory, ran the installed VM doctor and uninstalled. Small test packages exercised upgrade, matching-source repair, rollback, corrupted inputs, lock contention, low space, interrupted copies and activation, junction refusal and retention of changed files and user data. Optional Start menu and sign-in shortcuts were created and removed in test folders only. The real-package run preceded the shortcut and post-activation interruption changes. Those later changes passed the isolated tests.
+
+Still open are a signed release, a clean-machine run, real upgrades with migrated data, actual Windows sign-in launch and hardware-dependent guest installation. The earlier preview ZIP lacks the installer.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

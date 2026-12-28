@@ -43,6 +43,8 @@ For OpenCode 2.6.7, set `NAVI_TEST_PACKAGE`, `NAVI_TEST_MODEL` and `NAVI_TEST_SE
 
 The package script respects `CARGO_TARGET_DIR`. A base package includes the shared queue controllers even without the optional Linux worker. For a fresh build with only the SDK and destination arguments, run `python -I -B windows/base_package_test.py` with `NAVI_TEST_PACKAGE` pointing at the result. It checks the three assignment types and confirms that a missing guest worker prevents dispatch before a claim.
 
+Use a new or empty packaging destination. Set `-Version` for a named build or let packaging use the Git revision. The final output includes the SHA-256 of the generated inventory. Record this digest separately. Changes to the packaged files after this step invalidate verification. Run `python -I -B windows/installer_test.py -v` with `NAVI_TEST_PACKAGE` set for a full local installation test. The test redirects the install root and uses temporary folders for shortcut checks. The real package test needs additional scratch storage for a complete copy.
+
 ## Evidence and outstanding work
 
 - The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.

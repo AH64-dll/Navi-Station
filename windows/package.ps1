@@ -1,4 +1,4 @@
-param([string]$Sdk,[string]$Destination,[string]$Qemu,[string]$Llama,[string]$Mini,[string]$T3)
+param([string]$Sdk,[string]$Destination,[string]$Qemu,[string]$Llama,[string]$Mini,[string]$T3,[string]$Version)
 $ErrorActionPreference='Stop'
 $dst=[IO.Path]::GetFullPath($Destination)
 $Sdk=[IO.Path]::GetFullPath($Sdk)
@@ -6,11 +6,19 @@ $target=if($env:CARGO_TARGET_DIR){[IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)}
 $bin=Join-Path $target 'debug'
 Push-Location "$PSScriptRoot\.."
 try {
+if(Test-Path -LiteralPath $dst){
+    if(Get-ChildItem -LiteralPath $dst -Force){throw 'Use a new or empty destination to avoid packaging unrelated files.'}
+}
+if(!$Version){
+    $revision=git rev-parse --short=12 HEAD
+    if($LASTEXITCODE){throw 'Supply -Version when building outside a Git checkout.'}
+    $Version="preview-$revision"
+}
 New-Item -ItemType Directory -Force $dst,"$dst\app" | Out-Null
 Copy-Item "$Sdk/lib/net462/Microsoft.Web.WebView2.Core.dll","$Sdk/lib/net462/Microsoft.Web.WebView2.WinForms.dll","$Sdk/runtimes/win-x64/native/WebView2Loader.dll","windows/bridge.js","$bin/navid.exe","$bin/navi-vm.exe" $dst -Force
 Copy-Item "$Sdk/LICENSE.txt" "$dst/WebView2-LICENSE.txt"
 Copy-Item "$Sdk/NOTICE.txt" "$dst/WebView2-NOTICE.txt"
-Copy-Item LICENSE,windows/README.md,windows/migrate.py $dst
+Copy-Item LICENSE,windows/README.md,windows/migrate.py,windows/installer.py $dst
 New-Item -ItemType Directory -Force "$dst/sandbox" | Out-Null
 Copy-Item windows/sandbox.py,windows/private_display.py,apps/navi/scripts/workspace.py,apps/navi/scripts/workspace_practice.py,apps/navi/scripts/workspace_browser.py,apps/navi/scripts/workspace_window.py,apps/navi/scripts/workspace_guest_browser.py "$dst/sandbox"
 # Mini, local assignments and Station use these controllers without a guest image.
@@ -47,4 +55,6 @@ $speech=Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Speech
 if(!$speech){throw 'Windows .NET System.Speech is required'}
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 "/out:$dst\Navi.exe" "/r:$dst\Microsoft.Web.WebView2.Core.dll" "/r:$dst\Microsoft.Web.WebView2.WinForms.dll" "/r:$($speech.FullName)" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll windows\Station.cs windows\PrivateStation.cs windows\Speech.cs
 if ($LASTEXITCODE) { throw 'Station compilation failed' }
+python.exe -I -B windows/build_manifest.py $dst $Version
+if ($LASTEXITCODE) { throw 'Package verification manifest failed' }
 } finally { Pop-Location }
