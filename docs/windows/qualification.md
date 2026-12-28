@@ -111,6 +111,8 @@ With more memory free, a fixed run used 3 vCPUs and 4096 MiB. A dynamic run used
 
 **Long folder paths** now give a clear message. Windows cannot start programs in a folder path longer than 258 characters. A 240 character path and a WSL network folder passed.
 
+**One-hour soak.** One terminal, both Mini slots and status requests ran together for 60 minutes. All 427 Mini jobs returned the expected value and 16,989 terminal lines arrived in order. The daemon used 2.5 MiB at the start and 4.6 MiB at the end, with a constant 111 handles. Thirty consecutive full-size T3 runs were attempted alongside it. One passed, then the next was refused because less than 8704 MiB was free.
+
 ## Clean-machine CI
 
 The Windows workflow passed on a hosted windows-2022 runner. It built Station, the VM controller and Connect with MSVC, ran the unit tests, packaged a base build and passed 12 Python test scripts and the extension test. The Linux workflow passed on hosted Ubuntu. It rebuilt the web assets without differences, built the workspace and ran the Rust, VM, installer, station and relay checks. Hosted runners have no Acer image, WHPX guest or physical GPU, so those results come only from the PC above.
