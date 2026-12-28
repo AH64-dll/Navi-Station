@@ -320,7 +320,8 @@ mod tests {
             "console.log('x'.repeat(1024*1024+1))",
         ] {
             let (host, path) = fixture(source);
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            // Includes Node's cold start, which passed two seconds on a busy CI runner.
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
             loop {
                 match host.receive() {
                     Err(_) => break,
@@ -356,7 +357,7 @@ mod tests {
         let (host, path) = fixture(
             "for(let i=0;i<200;i++)console.log(JSON.stringify({type:'delta',text:'x'}));setInterval(()=>{},1000)",
         );
-        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
         while host.child.lock().unwrap().try_wait().unwrap().is_none() {
             assert!(std::time::Instant::now() < deadline, "burst child still running");
             std::thread::sleep(Duration::from_millis(10));
