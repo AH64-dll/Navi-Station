@@ -123,6 +123,12 @@ Low memory and disk loss are linked on this PC. Windows grew its page file to 11
 
 The Acer mount disappears when Debian goes idle and shuts down. Station holds a Debian session to prevent this. When running tests from a terminal, keep a Debian session open.
 
+## Python lookup and Ctrl+C
+
+On December 29 the `python` command on this PC began opening the Microsoft Store shortcut, because Python was no longer on the user PATH. VM commands, Mini, local inference and the T3 menu then failed with "Python was not found". Navi now skips that shortcut and looks in PATH, then the standard install folders. With the same PATH the previous package failed a Mini job and the new one returned the right answer. A unit test covers the search order.
+
+Windows programs inherit a setting that disables Ctrl+C. When the program that started Navi had it set, Ctrl+C could not stop a command in a Navi terminal. The daemon now turns Ctrl+C back on at startup. `windows/session_test.py` always starts the daemon with Ctrl+C disabled, fails on the previous build and passed three times on the new one.
+
 ## Local state
 
 Use [the Windows guide](../../windows/README.md) for installation and rollback. Machine credentials, the private Acer profile and user databases are excluded. The tests describe the engineering machine and do not establish clean-machine compatibility.

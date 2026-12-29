@@ -789,6 +789,9 @@ pub fn install_termination_handler(flag: &'static AtomicBool) {
             }
         }
         unsafe {
+            // A launcher can leave Ctrl+C disabled. Terminals would inherit that
+            // and ignore interrupts, so turn it back on for this process tree.
+            SetConsoleCtrlHandler(None, 0);
             SetConsoleCtrlHandler(Some(on_ctrl), 1);
         }
     }

@@ -53,8 +53,8 @@ with tempfile.TemporaryDirectory(prefix="Navi endurance ") as tmp:
     initial = tuning.windows_memory()[0]
     for number in range(opts.runs):
         deadline = time.monotonic() + opts.wait * 60
-        while min(tuning.windows_memory()) < 9216 and time.monotonic() < deadline:
-            time.sleep(5)
+        while min(tuning.windows_memory()) < 8832 and time.monotonic() < deadline:
+            time.sleep(1)
         start = time.monotonic()
         out = subprocess.run(command, env=env, capture_output=True, timeout=300)
         elapsed = round(time.monotonic() - start, 1)

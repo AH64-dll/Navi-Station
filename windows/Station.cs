@@ -34,6 +34,25 @@ partial class Station : Form {
         try{session.StandardInput.Close();}catch(IOException){}
         session.Dispose();
     }
+    // Same search as crates/navi-vm/src/interpreter.rs: skip the Store shortcut, then try the standard folders.
+    static string Python(){
+        var found=new List<string>();
+        foreach(string part in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
+            string dir=part.Trim().Trim('"');
+            if(dir.Length>2 && dir[1]==':' && dir.Replace('/','\\').IndexOf("\\Microsoft\\WindowsApps",StringComparison.OrdinalIgnoreCase)<0)
+                found.Add(dir.TrimEnd('\\')+"\\python.exe");
+        }
+        string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var installed=new SortedDictionary<int,string>();
+        foreach(string root in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),local+"\\Programs\\Python"}){
+            int version;
+            if(Directory.Exists(root))foreach(string dir in Directory.GetDirectories(root,"Python3*"))
+                if(int.TryParse(Path.GetFileName(dir).Substring(7),out version) && version>=11)installed[-version]=dir+"\\python.exe";
+        }
+        found.AddRange(installed.Values);
+        found.Add(local+"\\Python\\bin\\python.exe");
+        return found.Find(File.Exists)??"python.exe";
+    }
     async Task CheckAcer(bool connect){
         bool created=false;
         try {
@@ -45,7 +64,7 @@ partial class Station : Form {
                     RedirectStandardOutput=true,RedirectStandardError=true});
                 created=true;
             }
-            var info=new ProcessStartInfo("python.exe","-I -B t3\\acer.py"+(connect && !Test?" --connect":"")){
+            var info=new ProcessStartInfo(Python(),"-I -B t3\\acer.py"+(connect && !Test?" --connect":"")){
                 WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardOutput=true,RedirectStandardError=true};
             using(var check=Process.Start(info)){
@@ -129,7 +148,7 @@ partial class Station : Form {
             test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=false;
             try {
                 string result=await Task.Run(()=>{
-                    var info=new ProcessStartInfo("python.exe","-I -B t3\\t3_browser.py "+(persistent?"console --persistent"+recovery+" ":interactive?"console ":"")+"--confirm"+(diagnostic?" --diagnostic":"")+(graphics?" --graphics":"")){
+                    var info=new ProcessStartInfo(Python(),"-I -B t3\\t3_browser.py "+(persistent?"console --persistent"+recovery+" ":interactive?"console ":"")+"--confirm"+(diagnostic?" --diagnostic":"")+(graphics?" --graphics":"")){
                         WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
                         RedirectStandardOutput=true,RedirectStandardError=true};
                     using(var proc=Process.Start(info)){

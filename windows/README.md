@@ -6,6 +6,8 @@ This unsigned x64 development build is for this PC. It is based on the Fedora na
 
 New preview packages contain `installer.py` and `navi-package.json`. Earlier ZIPs lack these files. Use a trusted, freshly extracted package and Python 3.11 or newer as a standard user. The preview is unsigned. Compare the manifest SHA-256 with a separately trusted build record before running package code. The manifest detects file changes but cannot identify the publisher.
 
+If `python` reports that Python was not found although it is installed, type `py -3` in its place in the commands below.
+
 From the extracted package in PowerShell, install or upgrade with the same command. Set `$expected` to the manifest digest from the build record. Close Station, Connect and active VM jobs first.
 
     python -I -B .\installer.py install --sha256 $expected
@@ -33,7 +35,7 @@ Uninstall preserves profiles, projects, modified files and unexpected additions.
 
 Extract the ZIP into a new private folder on an NTFS drive. Open Navi.exe as your regular Windows user. The launch prompt offers Sandbox, This PC or Cancel. This PC runs tools with the permissions of your Windows account. Only open trusted projects and run reviewed commands. The tray menu in This PC offers saved and temporary T3 login consoles and separate automated browser tests. To close the window and retain sessions, use the window close button. To stop sessions and exit, right-click Navi Station in the notification area and choose Quit and stop sessions.
 
-The desktop uses the installed WebView2 runtime and .NET Framework. VM commands require a trusted Python 3.11+ python.exe on PATH. No WSL is needed to run the packaged Mini guest. Keep the Python and runtime installation paths free of untrusted files.
+The desktop uses the installed WebView2 runtime and .NET Framework. VM commands require Python 3.11 or newer from python.org. Navi uses python.exe from PATH, or the newest version in the standard install folders. No WSL is needed to run the packaged Mini guest. Keep the Python and runtime installation paths free of untrusted files.
 
 The Windows station keeps new data under %LOCALAPPDATA%\Navi\Windows. VM settings and job receipts live under %LOCALAPPDATA%\Navi\t3. Mini scratch files use %LOCALAPPDATA%\Navi\mini. The package does not migrate your Linux profiles, provider accounts or secrets. To roll back, quit with the tray menu and return to the previous application. Retain the above directories for recovery.
 

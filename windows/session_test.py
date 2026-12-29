@@ -53,6 +53,8 @@ with tempfile.TemporaryDirectory() as td:
     home = Path(td).resolve()
     env = {k: v for k, v in os.environ.items() if not k.startswith("NAVI_")}
     env.update(NAVI_WINDOWS_HOME=str(home), NAVI_APP_DIR=str(app))
+    # Some launchers start programs with Ctrl+C disabled. Terminals must still accept it.
+    assert ct.windll.kernel32.SetConsoleCtrlHandler(None, 1)
     proc = subprocess.Popen([exe, "serve"], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
     sid = None
     try:

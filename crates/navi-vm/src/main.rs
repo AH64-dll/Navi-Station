@@ -1,6 +1,6 @@
 //! Single-job VM supervisor and guest entry points.
 use anyhow::{Context, Result, bail, ensure};
-use navi_vm::{ledger::Ledger, planner, resources, tls, wire::Job};
+use navi_vm::{interpreter, ledger::Ledger, planner, resources, tls, wire::Job};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -18,7 +18,7 @@ fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 fn py(script: &str, input: &Value) -> Result<Vec<u8>> {
-    let mut child = Command::new(if cfg!(windows) { "python.exe" } else { "python3" })
+    let mut child = Command::new(interpreter::find())
         .args(["-I", "-B", "-c", script])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -173,7 +173,7 @@ fn main() -> Result<()> {
         let helper=std::env::current_exe()?.with_file_name("t3").join("windows_queue.py");
         ensure!(helper.is_file(),"Windows queue tools are missing");
         let op=if args[0]=="windows-event" {"event"} else {args[0]};
-        let status=Command::new("python.exe").args(["-I","-B"]).arg(helper).arg(op).args(&args[1..]).status()?;
+        let status=Command::new(interpreter::find()).args(["-I","-B"]).arg(helper).arg(op).args(&args[1..]).status()?;
         ensure!(status.success(),"Windows queue operation failed");
         return Ok(());
     }
@@ -181,7 +181,7 @@ fn main() -> Result<()> {
     if matches!(args.first(),Some(&("console"|"fixture"|"status"|"stop"|"telemetry"))) || args.as_slice()==["list"] {
         let helper=std::env::current_exe()?.with_file_name("t3").join("t3_browser.py");
         ensure!(helper.is_file(),"T3 host tools are missing");
-        let status=Command::new("python.exe").args(["-I","-B"]).arg(helper).args(&argv).status()?;
+        let status=Command::new(interpreter::find()).args(["-I","-B"]).arg(helper).args(&argv).status()?;
         ensure!(status.success(),"T3 controller failed");
         return Ok(());
     }
@@ -190,7 +190,7 @@ fn main() -> Result<()> {
         || (args.first() == Some(&"mini") && (args.len() != 2 || args[1].starts_with('-'))) {
         let script = concat!(include_str!("../python/tuning.py"), "\n",
                              include_str!("../python/windows_gpu.py"), "\n", include_str!("../python/windows_controller.py"));
-        let status = Command::new("python.exe").args(["-I","-B","-c",script])
+        let status = Command::new(interpreter::find()).args(["-I","-B","-c",script])
             .arg(std::env::current_exe()?).args(&argv).status()?;
         ensure!(status.success(), "Windows VM controller failed");
         return Ok(());
@@ -343,7 +343,7 @@ mod tests {
     #[ignore = "needs Python, Blood Browser and OpenSSL"]
     fn browser_over_tls() -> Result<()> {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let cmd = Command::new(if cfg!(windows) { "python.exe" } else { "python3" })
+        let cmd = Command::new(interpreter::find())
             .args([
                 "-B",
                 "-c",
