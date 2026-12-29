@@ -15,14 +15,14 @@ This is a preview. Keep the original Fedora environment.
 | T3 OS graphics | Pass | Pixel readback on Radeon and RTX 4050 | CUDA, direct GPU assignment, browser acceleration |
 | T3 OS console | Partial | Login prompt, guest keyboard device, saved disk across two full-size boots, forced exit and recovery | Typing in the window with a physical keyboard, signing in to the guest |
 | Mini | Pass | Both slots, byte-exact large output, pause, stale scratch cleanup, first launch from a packaged app | Severe host memory pressure |
-| Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Unattended scheduling |
+| Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Nothing known. As on Linux, every batch is a list the owner reviewed; there is no unattended VM queue |
 | Local inference | Pass | Queued GPU completion, worker termination, approval and refusal | Larger models |
 | Claude Code, Codex, OpenCode | Pass | Live prompt with the signed-in account. Each recorded a task in the selected project | Interactive approval prompts |
 | Antigravity | Blocked | Version launch passed. Its settings require a GEMINI_API_KEY that is not set | Live prompt |
 | Pi | Blocked | Not installed | Everything |
 | Browser extension | Pass | Live in Edge, Chrome and Brave: native host, popup attachment, click and revocation | The site permission dialog, Firefox |
 | Voice | Partial | Synthetic round trip | Microphone, playback and device changes need a person |
-| Connect | Partial | Loopback interface, setup, token and single instance | Telegram, WhatsApp and mail accounts |
+| Connect | Partial | Loopback interface, setup, token, single instance, and scheduled routines that ran on time, once each, and caught up once after a restart | Telegram, WhatsApp and mail accounts |
 | Migration | Pass on copies | Edit, reopen, exact restore, upgrade and rollback with the real project database | Switching daily use to Windows |
 | Installer | Pass | Install, verify, upgrade from an earlier build, rollback, repair and uninstall | Actual sign-in launch |
 | Clean-machine build | Pass | Windows and Linux workflows on hosted runners | T3 OS, which needs the Acer image |
