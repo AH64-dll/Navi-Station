@@ -56,6 +56,15 @@ The table shows one run of `windows/benchmark.py` using an unoptimized build. Co
 
 Windows speech generated a two second phrase in 30 ms and recognized it in 18 ms at the median of 12 rounds. The first round took 370 and 228 ms. No sound was played or recorded, so microphone and speaker delay are not included. Battery use was not measured.
 
+`windows/inference_benchmark.py` timed a short local AI request with SmolLM 135M, 12 times per case. Each time covers process start, model load, up to 128 tokens and exit. A Mini job took about 13 s at the median while the GPU was in use, and every Mini answer was correct. Larger models were not measured.
+
+| GPU | Alone, median | Alone, slowest | With both Mini slots busy, median | Busy, slowest |
+|---|---:|---:|---:|---:|
+| Radeon | 2.1 s | 8.8 s | 3.0 s | 5.2 s |
+| RTX 4050 | 2.8 s | 5.0 s | 2.3 s | 3.2 s |
+
+Other programs were open, so the two GPUs should not be ranked from these numbers.
+
 Idle Station used 0.23% of one core and 2.1 MiB of private memory over 60 seconds, excluding the interface.
 
 ## Roll back
