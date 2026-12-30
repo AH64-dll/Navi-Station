@@ -111,7 +111,9 @@ With more memory free, a fixed run used 3 vCPUs and 4096 MiB. A dynamic run used
 
 **Long folder paths** now give a clear message. Windows cannot start programs in a folder path longer than 258 characters. A 240 character path and a WSL network folder passed.
 
-**One-hour soak.** One terminal, both Mini slots and status requests ran together for 60 minutes. All 427 Mini jobs returned the expected value and 16,989 terminal lines arrived in order. The daemon used 2.5 MiB at the start and 4.6 MiB at the end, with a constant 111 handles. Thirty consecutive full-size T3 runs were attempted alongside it. One passed, then the next was refused because less than 8704 MiB was free.
+**One-hour soak.** One terminal, both Mini slots and status requests ran together for 60 minutes. All 427 Mini jobs returned the expected value and 16,989 terminal lines arrived in order. The daemon used 2.5 MiB at the start and 4.6 MiB at the end, with a constant 111 handles. A series of full-size T3 runs was attempted alongside it. One passed, then the next was refused because less than 8704 MiB was free.
+
+**Repeated T3 starts on the current build.** Five consecutive full-size graphics runs passed in 63.5, 78.8, 52.3, 47.7 and 63.1 s while other programs were busy. Each used 12 vCPUs and 4096 to 4608 MiB. The sixth was refused after waiting 90 minutes for 8704 MiB of free memory. The test can now also record the guest's processor time and peak memory. That sampler was checked against a real Mini guest, but not yet against T3.
 
 ## Clean-machine CI
 

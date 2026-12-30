@@ -122,6 +122,24 @@ def pressure():
     print("After release", back["memory_mib"], "MiB with", back["available_mib"], "free", flush=True)
 
 
+def idle(seconds=60):
+    """Measure the guest while it waits at its login prompt."""
+    import guest_usage
+    handle = guest_usage.find(pkg / "qemu/qemu-system-x86_64.exe")
+    assert handle, "Guest process not found"
+    try:
+        # Give startup services time to finish.
+        time.sleep(60)
+        start, before = time.monotonic(), guest_usage.sample(handle)
+        time.sleep(seconds)
+        after = guest_usage.sample(handle)
+        used = (after[0] - before[0]) / (time.monotonic() - start)
+        print(f"Startup used {before[0]:.1f} CPU seconds. Idle for {seconds} s: {used * 100:.1f}% of one core, "
+              f"{after[1]:.0f} MiB resident", flush=True)
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def run(persistent=False, recovery=None):
     if persistent:
         for _ in range(75):
@@ -200,6 +218,8 @@ def run(persistent=False, recovery=None):
                 break
         if "--pressure" in sys.argv:
             pressure()
+        if "--idle" in sys.argv:
+            idle()
         state = command("status")
         print(windows(), state, flush=True)
         assert windows() and state["generation"] == generation and state["overlay_bytes"] > 0

@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
+import os
 from pathlib import Path
 import statistics
 import subprocess
@@ -39,6 +40,8 @@ def run(binary):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         env = dict(HOME=root, NAVI_API_KEY="test", NAVI_LLM_MODEL="fixture",
                    NAVI_LLM_BASE_URL=f"http://127.0.0.1:{server.server_port}")
+        if os.name == "nt":
+            env.update(USERPROFILE=root, LOCALAPPDATA=root, SYSTEMROOT=os.environ["SYSTEMROOT"])
         for i in range(-2, 30):
             start = time.monotonic_ns()
             with subprocess.Popen([binary, "worker", "agent", "ask", "Look up booking.com hotels", "--stream"],

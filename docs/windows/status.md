@@ -43,7 +43,7 @@ This is a preview. Keep the original Fedora environment.
 
 ## Measurements
 
-The table shows one run of `windows/benchmark.py` using an unoptimized build. Compare only with later runs on the same PC. No Linux reference was measured.
+The table shows one run of `windows/benchmark.py` using an unoptimized build. Compare only with later runs on the same PC.
 
 | Measurement | Median | 95th percentile |
 |---|---|---|
@@ -64,6 +64,20 @@ Windows speech generated a two second phrase in 30 ms and recognized it in 18 ms
 | RTX 4050 | 2.8 s | 5.0 s | 2.3 s | 3.2 s |
 
 Other programs were open, so the two GPUs should not be ranked from these numbers.
+
+Full-size T3 starts, including the browser check and shutdown, took 43 to 44 s with little else open (five in a row). Five more in a row on the current build took 63 s at the median and 79 s at the slowest while other programs were busy. T3 processor use, idle and busy, was not measured. Two attempts were refused because the PC had too little free memory.
+
+### Compared with Linux
+
+No new Linux run was made. These Linux figures come from earlier reports in this repository.
+
+| Measurement | Linux | Windows | Same conditions? |
+|---|---|---|---|
+| Worker, first text, median and 95th percentile | 4.4 and 8.0 ms | 20 and 22 to 24 ms | Same script. Linux used an optimized build on different hardware. |
+| Worker, full reply including a 60 ms pause | 65 and 68 ms | 84 and 89 to 100 ms | As above |
+| Full T3 start, browser check and shutdown | 31 to 46 s | 43 to 79 s | No. Linux waits a fixed time for startup and uses a different browser check. |
+
+The Windows worker figures come from three rounds of 30 starts with `scripts/qa-navi/worker-timing.py`. Interface, voice and idle figures have no Linux counterpart.
 
 Idle Station used 0.23% of one core and 2.1 MiB of private memory over 60 seconds, excluding the interface.
 
