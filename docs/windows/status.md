@@ -15,7 +15,7 @@ This is a preview. Keep the original Fedora environment.
 | T3 OS graphics | Pass | Pixel readback on Radeon and RTX 4050 | CUDA, direct GPU assignment, browser acceleration |
 | T3 OS console | Partial | Login prompt, guest keyboard device, saved disk across two full-size boots, forced exit and recovery | Typing in the window with a physical keyboard, signing in to the guest |
 | Mini | Pass | Both slots, byte-exact large output, pause, stale scratch cleanup, first launch from a packaged app | Severe host memory pressure |
-| Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Nothing known. As on Linux, every batch is a list the owner reviewed; there is no unattended VM queue |
+| Queue | Pass | Ordered batches, single claim, offline delivery, interruption to review | Nothing known. Jobs from linked agents start by themselves; a batch is still a list the owner chooses |
 | Local inference | Pass | Queued GPU completion, worker termination, approval and refusal | Larger models |
 | Claude Code, Codex, OpenCode | Pass | Live prompt with the signed-in account. Each recorded a task in the selected project | Interactive approval prompts |
 | Antigravity | Blocked | Version launch passed. Its settings require a GEMINI_API_KEY that is not set | Live prompt |
@@ -26,7 +26,7 @@ This is a preview. Keep the original Fedora environment.
 | Migration | Pass on copies | Edit, reopen, exact restore, upgrade and rollback with the real project database | Switching daily use to Windows |
 | Navi Setup | Pass in private folders | The real window installed the bundle, linked all three parts, removed and added parts, repaired a damaged file and uninstalled | A real install on a user's account, other PCs, turning on Windows Hypervisor Platform |
 | Navi OS | Pass | Bash jobs, automatic sign-in, internet when allowed, graphics on Radeon and RTX 4050, two saved sessions. See [the review](../NAVI-OS-REVIEW.md) | Intel graphics, long daily use |
-| Agents using virtual machines | Pass | Agents linked to a project run commands and one-off jobs without approval: live Claude Code and Codex, parallel commands, pausing, restart, saving, recovery and the network filter | A live OpenCode session |
+| Agents using virtual machines | Pass | Agents linked to a project run commands and one-off jobs without approval: live Claude Code, Codex and OpenCode, parallel commands, pausing, restart, saving, recovery and the network filter | Long daily use |
 | Clean-machine build | Pass | Windows and Linux workflows on hosted runners | T3 OS, which needs the Acer image |
 | Signed release | Blocked | Checksums only | Needs a code-signing certificate |
 
