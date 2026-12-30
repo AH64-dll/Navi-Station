@@ -44,7 +44,7 @@ class ConsoleDisk:
             raise RuntimeError("Unexpected console storage path")
         interrupted = regular(self.pending)
         if interrupted and not recovery:
-            raise RuntimeError("Unfinished T3 session. Choose --recover or --rollback with console --persistent.")
+            raise RuntimeError("Navi OS was not shut down properly last time. In the Navi menu near the clock, choose Open Navi OS and keep changes, then Recover interrupted session. (Command line: console --persistent --recover or --rollback.)")
         if recovery and not interrupted:
             raise RuntimeError("No interrupted T3 session to recover")
         source = self.pending if recovery == "recover" else self.saved

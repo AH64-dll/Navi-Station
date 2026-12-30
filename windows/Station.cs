@@ -122,18 +122,16 @@ partial class Station : Form {
         power.Click+=async delegate {
             power.Enabled=false;
             try {
-                string response=await Task.Run(()=>Resources(null,"status"));
-                var state=(Dictionary<string,object>)Json().Deserialize<Dictionary<string,object>>(response)["result"];
-                Guid gen;
-                if((string)state["state"]!="running" || (string)state["mode"]!="console" ||
-                    !Guid.TryParseExact((string)state["generation"],"N",out gen))
-                    throw new IOException("No open Navi OS window is ready to shut down.");
-                if(MessageBox.Show("Shut down Navi OS? Save your open files in it first.","Navi",
+                if(await Task.Run(()=>MachineState())!="running")throw new IOException("Navi OS is not running.");
+                if(MessageBox.Show("Save and shut down Navi OS? Commands that agents are running in it will stop.","Navi",
                     MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
-                    await Task.Run(()=>Resources(null,"stop --confirm --generation "+gen.ToString("N")));
+                    await Task.Run(()=>StopMachine(false));
             } catch(Exception e){MessageBox.Show(e.Message,"Shut down Navi OS");}
             finally {power.Enabled=true;}
         };
+        var hide=menu.Items.Add("Hide the Navi OS window",null,async delegate{
+            try{await Task.Run(()=>Resources(null,"os hide"));}catch(Exception e){MessageBox.Show(e.Message,"Navi OS");}
+        });
         var console=menu.Items.Add("Open Navi OS and discard changes");
         var small=menu.Items.Add("Quick test (1280 MiB)");
         var setup=menu.Items.Add("Set up Navi OS\u2026");
@@ -148,6 +146,7 @@ partial class Station : Form {
             string os=drive?"T3 OS":"Navi OS";
             media.Available=drive;
             test.Available=gpu.Available=small.Available=storage.Available=power.Available=console.Available=linked || drive;
+            hide.Available=linked && File.Exists(Path.Combine(VmRoot,"machine.json"));
             setup.Available=!linked && !drive && File.Exists(SetupExe);
             storage.Text="Open "+os+" and keep changes";
             console.Text="Open "+os+" and discard changes";
@@ -166,12 +165,21 @@ partial class Station : Form {
             string note=graphics?" The GPU test uses your saved selection. A manual choice temporarily sets the Windows graphics preference for this QEMU executable.":"";
             bool linked=OsLinked();
             string os=linked?"Navi OS":"T3 OS";
-            string prompt=persistent?"Open "+os+" in its own window and keep your changes? To save, type \"sudo poweroff\" in the window or choose Shut down "+os+" from this menu. Closing the window without shutting down can require recovery.":interactive?"Open "+os+" in its own window? Everything you change is discarded when it closes.":"Start "+os+" and run the built-in test? Nothing is saved.";
+            if(persistent && linked){
+                try{
+                    if(await Task.Run(()=>MachineState())=="running"){
+                        await Task.Run(()=>Resources(null,"os show"));
+                        return;
+                    }
+                }catch(Exception e){MessageBox.Show(e.Message,"Navi OS");return;}
+            }
+            string prompt=persistent?"Open "+os+" in its own window and keep your changes? To save, type \"sudo poweroff\" in the window or choose Shut down "+os+" from this menu."+(linked?" Agents in projects you allowed use this same system.":" Closing the window without shutting down can require recovery."):interactive?"Open "+os+" in its own window? Everything you change is discarded when it closes.":"Start "+os+" and run the built-in test? Nothing is saved.";
             if(interactive)prompt+=linked?" You are signed in automatically.":" Sign in with your T3 OS account.";
             if(sender==recover)prompt="Try a copy of the interrupted disk? Recent writes may be incomplete. The interrupted file will be archived. "+prompt;
             if(sender==rollback)prompt="Return to the last saved disk? The unfinished disk will be archived separately. "+prompt;
             if(MessageBox.Show(prompt+" This uses "+size+"."+note+(linked?"":" Leave the drive connected until the result appears."),"Navi",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=false;
+            bool shared=persistent && linked;
+            if(!shared)test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=false;
             try {
                 string result=await Task.Run(()=>{
                     var info=new ProcessStartInfo(Python(),"-I -B t3\\t3_browser.py "+(persistent?"console --persistent"+recovery+" ":interactive?"console ":"")+"--confirm"+(diagnostic?" --diagnostic":"")+(graphics?" --graphics":"")){
@@ -182,19 +190,25 @@ partial class Station : Form {
                         var output=proc.StandardOutput.ReadToEnd();
                         proc.WaitForExit();
                         if(proc.ExitCode!=0)throw new Exception(FirstLine(error.Result));
-                        return persistent?os+" shut down and your changes were saved.":interactive?os+" closed. Changes were discarded.":output;
+                        return persistent?os+(output.Contains("\"low_on\": null")||!linked?" shut down and your changes were saved.":" shut down because this PC was low on memory or disk space. Your changes were saved."):interactive?os+" closed. Changes were discarded.":output;
                     }
                 });
                 MessageBox.Show(result,"Navi");
             } catch(Exception e){MessageBox.Show(e.Message,os+" stopped");}
-            finally {test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=true;}
+            finally {if(!shared)test.Enabled=gpu.Enabled=small.Enabled=storage.Enabled=console.Enabled=true;}
         };
         test.Click+=run;gpu.Click+=run;small.Click+=run;console.Click+=run;saved.Click+=run;recover.Click+=run;rollback.Click+=run;
         menu.Items.Add("Quit and stop sessions",null,async delegate {
             if(!media.Enabled){MessageBox.Show("Wait for the Acer check to finish.");return;}
-            if(!test.Enabled){MessageBox.Show("Shut down Navi OS or wait for the test to finish before quitting.");return;}
-            if(MessageBox.Show("Stop all running Station sessions and exit?","Navi",
+            if(!test.Enabled){MessageBox.Show("Close the Navi OS window or wait for the test to finish before quitting.");return;}
+            bool machine=false;
+            try{machine=File.Exists(Path.Combine(VmRoot,"machine.json")) && await Task.Run(()=>MachineState())!="stopped";}catch(Exception){}
+            if(MessageBox.Show("Stop all running Station sessions and exit?"+(machine?" Navi OS will be saved and shut down.":""),"Navi",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(machine){
+                try{await Task.Run(()=>StopMachine(true));}
+                catch(Exception ex){MessageBox.Show(ex.Message+" Navi stays open so nothing is lost.","Navi OS");return;}
+            }
             try {await Task.Run(()=>Call(Json().Serialize(new {op="station_exit", @params=new {confirm=true}}),5000));}
             catch(Exception ex){MessageBox.Show(ex.Message);}
             quitting=true;Close();
@@ -293,6 +307,51 @@ partial class Station : Form {
         }else Task.Run(()=>{child.WaitForExit();output.Wait();errors.Wait();child.Dispose();});
         return "{\"ok\":true,\"result\":{\"started\":true}}";
     }
+    static string MachineState(){string id;return MachineState(out id);}
+    static string MachineState(out string generation){
+        var state=(Dictionary<string,object>)Json().Deserialize<Dictionary<string,object>>(Resources(null,"os state"))["result"];
+        object id;
+        Guid parsed;
+        generation=state.TryGetValue("generation",out id) && Guid.TryParseExact(id as string,"N",out parsed)?parsed.ToString("N"):null;
+        return (string)state["state"];
+    }
+    static void StopMachine(bool wait){
+        string id;
+        var clock=Stopwatch.StartNew();
+        string state=MachineState(out id);
+        while(id==null && state!="stopped"){
+            if(clock.ElapsedMilliseconds>15000)throw new IOException("Navi OS is still starting. Try again in a moment.");
+            System.Threading.Thread.Sleep(400);
+            state=MachineState(out id);
+        }
+        if(state=="stopped")return;
+        Resources(null,"stop --confirm --generation "+id);
+        while(wait && MachineState()!="stopped"){
+            if(clock.ElapsedMilliseconds>210000)throw new IOException("Navi OS has not shut down yet.");
+            System.Threading.Thread.Sleep(700);
+        }
+    }
+    static string MachineCommand(object values){
+        RequireVm();
+        var options=values as Dictionary<string,object>;
+        string action=options==null?null:options["action"] as string;
+        if(action=="start"){
+            if(!OsLinked())throw new IOException("Navi OS is not linked. Open Navi Setup to add it.");
+            return Call("{\"op\":\"navi_os_start\"}",8000);
+        }
+        if(action=="show")return Resources(null,"os show");
+        if(action!="stop")throw new IOException("Unknown Navi OS action");
+        StopMachine(false);
+        return "{\"ok\":true,\"result\":{}}";
+    }
+    static string DecideProject(object values){
+        var options=values as Dictionary<string,object>;
+        string id=options==null?"":options["project"] as string ?? "",state=options==null?"":options["state"] as string,name="";
+        if(!System.Text.RegularExpressions.Regex.IsMatch(id,"\\Aprj-[0-9a-f]{8}\\z"))throw new IOException("Unknown project");
+        if(state!="allowed" && state!="declined")throw new IOException("Unknown answer");
+        foreach(char c in options["name"] as string ?? "")name+=c=='"' || c=='\\' || c<' '?' ':c;
+        return Resources(null,"os decide --confirm --project-id "+id+" --state "+state+" --name=\""+name+"\"");
+    }
     static string FirstLine(string text){
         foreach(string line in text.Split('\n'))if(line.Trim().Length>0 && !line.StartsWith("usage:"))return line.Trim();
         return "The virtual machine request failed";
@@ -305,8 +364,11 @@ partial class Station : Form {
         bool first=true;
         var delay=new Timer{Interval=700};
         var watch=new FileSystemWatcher(VmRoot,"assignments.sqlite*"){NotifyFilter=NotifyFilters.LastWrite|NotifyFilters.Size|NotifyFilters.FileName,SynchronizingObject=this};
+        var asks=new FileSystemWatcher(VmRoot,"projects.json"){NotifyFilter=NotifyFilters.LastWrite|NotifyFilters.FileName,SynchronizingObject=this};
         FileSystemEventHandler changed=delegate{if(!delay.Enabled)delay.Start();};
         watch.Changed+=changed;watch.Created+=changed;
+        asks.Changed+=changed;asks.Created+=changed;asks.Renamed+=delegate{changed(null,null);};
+        bool os=false;
         delay.Tick+=async delegate{
             delay.Stop();
             try{
@@ -315,7 +377,22 @@ partial class Station : Form {
                 int added=0;
                 foreach(Dictionary<string,object> job in (System.Collections.IEnumerable)data["queue"])
                     if((string)job["state"]=="queued" && seen.Add((string)job["id"]) && !first)added++;
+                string asking=null;
+                foreach(var entry in (Dictionary<string,object>)data["projects"]){
+                    var project=(Dictionary<string,object>)entry.Value;
+                    if((string)project["state"]!="asked")seen.Remove(entry.Key);
+                    else if(seen.Add(entry.Key))asking=(string)project["name"];
+                }
                 first=false;
+                if(asking!=null){
+                    if(Test)File.WriteAllText(Path.Combine(Home,"asked.txt"),asking);
+                    else if(!IsDisposed){
+                        os=true;
+                        tray.ShowBalloonTip(15000,"Navi","Agents in "+asking+" want to work freely in Navi OS. Click to allow it or not.",ToolTipIcon.Info);
+                    }
+                    return;
+                }
+                os=false;
                 if(added>0 && Test)File.WriteAllText(Path.Combine(Home,"notice.txt"),added.ToString());
                 else if(added>0 && !IsDisposed)tray.ShowBalloonTip(15000,"Navi",
                     "A virtual machine job is waiting for your approval. Click to review it.",ToolTipIcon.Info);
@@ -323,10 +400,10 @@ partial class Station : Form {
         };
         if(!Test)tray.BalloonTipClicked+=async delegate{
             Show();WindowState=FormWindowState.Normal;Activate();
-            await browser.CoreWebView2.ExecuteScriptAsync("window.naviJobs?.()");
+            await browser.CoreWebView2.ExecuteScriptAsync("window.naviJobs?.("+(os?"true":"false")+")");
         };
-        FormClosed+=delegate{watch.Dispose();delay.Dispose();};
-        watch.EnableRaisingEvents=true;
+        FormClosed+=delegate{watch.Dispose();asks.Dispose();delay.Dispose();};
+        watch.EnableRaisingEvents=asks.EnableRaisingEvents=true;
         delay.Start();
     }
     static string Resources(object values,string operation){
@@ -466,6 +543,30 @@ partial class Station : Form {
                                     if(!File.Exists(Path.Combine(Home,"notice.txt"))){Fail("No notice for a waiting job");return;}
                                     if(stage!="done"){Fail("Job list stopped at: "+stage+" "+await core.ExecuteScriptAsync("document.getElementById('vm-message').textContent"));return;}
                                 }
+                                var asked=Environment.GetEnvironmentVariable("NAVI_TEST_PROJECT");
+                                if(!String.IsNullOrEmpty(asked)){
+                                    string entry="document.querySelector('[data-project=\""+asked+"\"]')";
+                                    await core.ExecuteScriptAsync("window.naviJobs(true)");
+                                    string seenText="";
+                                    foreach(string phase in new[]{"Waiting for you","works freely","asks you first"}){
+                                        bool reached=false;
+                                        for(int beat=0;beat<60 && !reached;beat++){
+                                            await Task.Delay(200);
+                                            seenText=await core.ExecuteScriptAsync(entry+"?.querySelector('p').textContent");
+                                            reached=seenText.Contains(phase);
+                                        }
+                                        if(!reached){Fail("Project permission did not reach '"+phase+"': "+seenText+await core.ExecuteScriptAsync("document.getElementById('navios-message').textContent"));return;}
+                                        if(phase=="works freely"){
+                                            for(int beat=0;beat<30 && await core.ExecuteScriptAsync("document.getElementById('navios-internet').checked")!="true";beat++)await Task.Delay(200);
+                                            if(await core.ExecuteScriptAsync("document.getElementById('navios-internet').checked")!="true"){Fail("Internet setting not shown after allowing a project");return;}
+                                            using(var shot=File.Create(Path.Combine(Home,"navi-os.png")))
+                                                await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,shot);
+                                            File.Copy(Path.Combine(VmRoot,"projects.json"),Path.Combine(Home,"allowed.json"),true);
+                                        }
+                                        if(phase!="asks you first")await core.ExecuteScriptAsync(entry+".querySelector('button').click()");
+                                    }
+                                    if(!File.Exists(Path.Combine(Home,"asked.txt"))){Fail("No notice for a project that asked");return;}
+                                }
                                 var linked=await core.ExecuteScriptAsync("(()=>{const box=id=>document.querySelector('[data-id='+id+'] .project-progress-link');if(!box('codex')||box('codex').checked||!box('claude').checked||!box('opencode').checked)return false;box('codex').click();box('claude').click();document.getElementById('settings-form').requestSubmit();return true;})()");
                                 if(linked!="true"){Fail("Missing agent progress controls");return;}
                                 for(int pass=0;pass<40;pass++){
@@ -509,12 +610,12 @@ partial class Station : Form {
                         string text=op=="windows_speak"?(string)options["text"]:"";
                         payload=SpeechCommand(op,text);
                         if(payload=="{}")payload="{\"ok\":true,\"result\":{}}";
-                    }else if(op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume" || op=="windows_vm_os_settings" || op=="windows_vm_os_settings_save" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch"){
-                        bool job=op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch";
+                    }else if(op=="windows_vm_project" || op=="windows_vm_machine" || op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume" || op=="windows_vm_os_settings" || op=="windows_vm_os_settings_save" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch"){
+                        bool job=op=="windows_vm_project" || op=="windows_vm_machine" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch";
                         object values=(job || op=="windows_vm_save" || op=="windows_vm_os_settings_save")?req["params"]:null;
                         if((op=="windows_vm_save" || op=="windows_vm_os_settings_save") && values==null)throw new IOException("Missing VM settings");
                         string operation=op.Substring("windows_vm_".Length);
-                        payload=await Task.Run(()=>operation=="dispatch"?Dispatch(JobId(values)):Resources(values,operation));
+                        payload=await Task.Run(()=>operation=="dispatch"?Dispatch(JobId(values)):operation=="project"?DecideProject(values):operation=="machine"?MachineCommand(values):Resources(values,operation));
                     }else payload=await Task.Run(()=>Call(body,op=="command"?1830000:45000));
                 }
                 finally{pending--;}

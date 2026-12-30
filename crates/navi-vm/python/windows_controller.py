@@ -18,8 +18,21 @@ BASE = Path(os.environ["LOCALAPPDATA"]) / "Navi"
 # so later link checks compare the final path.
 BASE.mkdir(parents=True, exist_ok=True)
 BASE = BASE.resolve()
-ROOT = Path(os.environ.get("NAVI_VM_ROOT", BASE / "t3"))
-MINI = Path(os.environ.get("NAVI_MINI_ROOT", BASE / "mini"))
+
+
+def own(name):
+    """Windows gives packaged apps a private copy of single subfolders. Any other link stays refused."""
+    path = BASE / name
+    path.mkdir(exist_ok=True)
+    final = path.resolve()
+    packages = Path(os.environ["LOCALAPPDATA"]) / "Packages"
+    if final.is_relative_to(packages) and final.parts[len(packages.parts) + 1:] == ("LocalCache", "Local", "Navi", name):
+        return final
+    return path
+
+
+ROOT = Path(os.environ["NAVI_VM_ROOT"]) if "NAVI_VM_ROOT" in os.environ else own("t3")
+MINI = Path(os.environ["NAVI_MINI_ROOT"]) if "NAVI_MINI_ROOT" in os.environ else own("mini")
 BIN = Path(sys.argv[1]).resolve()
 IMAGES = BIN.parent / "mini" if not os.getenv("NAVI_MINI_ROOT") and (BIN.parent / "mini").is_dir() else MINI
 QEMU = Path(os.environ.get("NAVI_QEMU", BIN.parent / "qemu" / "qemu-system-x86_64.exe"))

@@ -63,7 +63,7 @@ document.addEventListener("DOMContentLoaded", () => {
   group.innerHTML = `<legend>Virtual machine</legend>
     <p class="hint" id="vm-check" role="status">Checking this PC…</p>
     <details id="vm-details"><summary>Jobs</summary>
-      <p class="hint">Agents can ask to run a script in an offline virtual machine. Nothing runs until you read it and choose Run.</p>
+      <p class="hint">One-off scripts that agents ask to run offline. Nothing here runs until you read it and choose Run. Projects you allow under Navi OS work there without asking.</p>
       <p id="vm-state" class="hint" role="status"></p>
       <div class="connection-row"><button type="button" id="vm-pause" disabled>Pause new jobs</button>
         <button type="button" id="vm-refresh">Refresh</button></div>
@@ -85,12 +85,22 @@ document.addEventListener("DOMContentLoaded", () => {
     <details id="navios-details"><summary>Navi OS</summary>
       <p id="navios-effective" class="hint" role="status">Loading…</p>
       <div class="connection-row">
+        <button type="button" id="navios-start" disabled>Start</button>
+        <button type="button" id="navios-show" disabled>Show window</button>
+        <button type="button" id="navios-stop" disabled>Save and shut down</button>
+      </div>
+      <p><strong>Projects</strong></p>
+      <p class="hint">Agents in an allowed project can run any command, install programs and use the internet in Navi OS without asking you. That includes any account you sign in to there. They cannot open files on this PC or reach your home network. Allowed projects share one machine and can see each other's files in it.</p>
+      <ol id="navios-projects"></ol>
+      <details id="navios-log"><summary>Recent commands</summary><ol id="navios-history"></ol></details>
+      <p><strong>Settings</strong></p>
+      <div class="connection-row">
         <label>Speed <select id="navios-power"><option value="efficiency">Quiet: a third of the processors</option><option value="balanced">Balanced: two thirds</option><option value="performance">Fastest: all of them</option></select></label>
         <label>Memory kept for Windows (MiB) <input type="number" id="navios-reserve" min="0" max="65536" step="256" style="width:7em"></label>
       </div>
       <p class="hint">0 keeps an eighth of this PC's memory for Windows, between 2 and 4 GiB.</p>
-      <label><input type="checkbox" id="navios-internet"> Allow internet in the Navi OS window</label>
-      <p class="hint">Agent jobs always stay offline, whatever you choose here.</p>
+      <label><input type="checkbox" id="navios-internet"> Allow internet in Navi OS</label>
+      <p class="hint">Allowing your first project turns this on. It applies right away. One-off jobs always stay offline.</p>
       <div class="connection-row">
         <label>Disk type <select id="navios-bus"><option value="auto">Automatic (recommended)</option><option value="virtio-scsi">VirtIO SCSI</option><option value="virtio-blk">VirtIO Block</option><option value="ide">IDE (compatibility)</option></select></label>
         <button type="button" id="navios-save">Save Navi OS settings</button>
@@ -185,12 +195,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   item("details").ontoggle=()=>{if(item("details").open)dashboard();};
   item("refresh").onclick=dashboard;
-  // The tray notice about a waiting job opens this list.
-  window.naviJobs=()=>{
+  // The tray notices open the list that needs an answer.
+  window.naviJobs=os=>{
     if(!settings.open)document.getElementById("settings-button").click();
-    item("details").open=true;
-    item("details").scrollIntoView();
-    dashboard();
+    const part=os?navios("details"):item("details");
+    part.open=true;
+    part.scrollIntoView();
+    os?refreshMachine():dashboard();
   };
   item("pause").onclick=async()=>{
     item("pause").disabled=true;
@@ -239,13 +250,72 @@ document.addEventListener("DOMContentLoaded", () => {
     navios("bus").value = vm.storage_bus;
     navios("reserve").value = vm.host_reserve_mib;
     navios("internet").checked = osSettings.security.network_policy === "internet";
-    navios("effective").textContent = "Navi OS runs in its own window or for one agent job at a time. Changes apply the next time it starts.";
   }
   async function refreshOs() {
     try { applyOs(await rpc("windows_vm_os_settings")); }
     catch(e) { navios("effective").textContent = e.message; }
   }
-  navios("details").ontoggle = () => { if (navios("details").open) refreshOs(); };
+  let osTimer = 0;
+  const answers = {allowed:"works freely",asked:"wants to work freely. Waiting for you",declined:"asks you first"};
+  async function change(button, op, params) {
+    button.disabled = true;
+    navios("message").textContent = "";
+    try { await rpc(op, params); }
+    catch(e) { navios("message").textContent = e.message; }
+    // Allowing the first project also turns the internet setting on.
+    if (op === "windows_vm_project") await refreshOs();
+    await refreshMachine();
+  }
+  function projectRow(project, state) {
+    const row = element("li");
+    row.dataset.project = project.id;
+    element("p", project.name + " · " + (answers[state] || "asks you first"), row);
+    const buttons = element("div", "", row);
+    buttons.className = "connection-row";
+    const add = (text, next) => {
+      const b = element("button", text, buttons);
+      b.type = "button";
+      b.onclick = () => change(b, "windows_vm_project", {project:project.id, name:project.name, state:next});
+    };
+    if (state !== "allowed") add("Allow", "allowed");
+    if (state === "asked" || state === "allowed") add("Ask me first", "declined");
+    return row;
+  }
+  async function refreshMachine() {
+    clearTimeout(osTimer);
+    try {
+      const [d, station] = await Promise.all([rpc("windows_vm_dashboard"), rpc("status", {sections:["projects"]})]);
+      const vm = d.machine, on = vm.state === "running", off = vm.state === "stopped";
+      navios("effective").textContent = !d.navi_os.linked ? d.navi_os.error || "Navi OS is not linked. Open Navi Setup to add it." :
+        off ? "Off. It starts by itself when an allowed agent needs it." + (d.machine_note ? " Last time: " + d.machine_note : "") :
+        on && vm.ready ? "On · " + vm.cpus + " processors, " + ((vm.memory_mib || vm.ceiling_mib) / 1024).toFixed(1) + " GB · internet " + (vm.network ? "on" : "off") :
+        on || vm.state !== "stopping" ? "Starting…" : "Saving and shutting down…";
+      navios("start").disabled = !off || !d.navi_os.linked;
+      navios("show").disabled = navios("stop").disabled = !on;
+      const names = {}, known = station.projects || [];
+      for (const p of known) names[p.id] = p.name;
+      const key = JSON.stringify([known.map(p => [p.id, p.name]), d.projects]);
+      if (navios("projects").dataset.key !== key) {
+        const rank = p => ["asked","allowed"].indexOf(d.projects[p.id]?.state);
+        const order = [...known].sort((a, b) => (rank(a) < 0 ? 2 : rank(a)) - (rank(b) < 0 ? 2 : rank(b)));
+        navios("projects").replaceChildren(...order.map(p => projectRow(p, d.projects[p.id]?.state)));
+        navios("projects").dataset.key = key;
+        if (!known.length) element("li", "Add a project in Navi first.", navios("projects"));
+      }
+      navios("history").replaceChildren(...d.history.map(h => {
+        const row = element("li");
+        const result = h.elapsed_ms === undefined ? "started" : h.stopped ? "stopped" : "exit code " + h.exit;
+        element("p", (names[h.project] || h.project) + " · " + result + " · " + new Date(h.at * 1000).toLocaleString(), row);
+        element("pre", h.script, row).style.cssText = "max-height:9em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text";
+        return row;
+      }));
+      if (!d.history.length) element("li", "Nothing has run yet.", navios("history"));
+    } catch(e) { navios("effective").textContent = e.message; }
+    if (settings.open && navios("details").open) osTimer = setTimeout(refreshMachine, 3000);
+  }
+  for (const [name, action] of [["start","start"],["show","show"],["stop","stop"]])
+    navios(name).onclick = () => change(navios(name), "windows_vm_machine", {action});
+  navios("details").ontoggle = () => { if (navios("details").open) { refreshOs(); refreshMachine(); } };
   navios("save").onclick = async () => {
     if (!osSettings) return;
     navios("save").disabled = true;
@@ -258,5 +328,5 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch(e) { navios("message").textContent = e.message; }
     finally { navios("save").disabled = false; }
   };
-  new MutationObserver(()=>{if(settings.open){refresh();if(item("details").open)dashboard();}}).observe(settings,{attributes:true,attributeFilter:["open"]});
+  new MutationObserver(()=>{if(settings.open){refresh();if(item("details").open)dashboard();if(navios("details").open)refreshMachine();}}).observe(settings,{attributes:true,attributeFilter:["open"]});
 });

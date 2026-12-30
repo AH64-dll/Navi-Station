@@ -341,6 +341,10 @@ def main():
         if cmd == "dashboard":
             report.update(
                 t3=t3.current(),
+                machine=t3.current(True),
+                machine_note=t3.navi_machine.note(root),
+                projects=t3.navi_machine.projects(root),
+                history=t3.navi_machine.history(root),
                 navi_os=t3.os_image.status(root),
                 queue=assignments.recent(root, opts.count),
                 inbox=activity.inbox(root, opts.count),

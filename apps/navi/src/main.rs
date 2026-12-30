@@ -1284,6 +1284,21 @@ impl App {
                 TERMINATE.store(true, Ordering::SeqCst);
                 Ok(json!({"stopping":true}))
             }
+            // Started here so it outlives the agent that needed it. It reports its own state.
+            #[cfg(windows)]
+            "navi_os_start" if self.workspace_profile.is_none() => {
+                use std::os::windows::process::CommandExt;
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                std::process::Command::new(exe.with_file_name("navi-vm.exe"))
+                    .args(["console", "--persistent", "--hidden", "--confirm"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .creation_flags(platform::CREATE_NO_WINDOW)
+                    .spawn()
+                    .map_err(|e| format!("Navi OS did not start: {e}"))?;
+                Ok(json!({"starting":true}))
+            }
             "workspace_stop" if self.workspace_profile.is_some() => {
                 TERMINATE.store(true, Ordering::SeqCst);
                 Ok(json!({"stopping":true}))

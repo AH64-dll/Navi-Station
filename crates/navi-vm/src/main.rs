@@ -179,6 +179,14 @@ fn main() -> Result<()> {
         return Ok(());
     }
     #[cfg(windows)]
+    if args.first()==Some(&"os") {
+        let helper=std::env::current_exe()?.with_file_name("t3").join("navi_machine.py");
+        ensure!(helper.is_file(),"Navi OS tools are missing");
+        let status=Command::new(interpreter::find()).args(["-I","-B"]).arg(helper).args(&args[1..]).status()?;
+        ensure!(status.success(),"Navi OS request failed");
+        return Ok(());
+    }
+    #[cfg(windows)]
     if matches!(args.first(),Some(&("console"|"fixture"|"status"|"stop"|"telemetry"))) || args.as_slice()==["list"] {
         let helper=std::env::current_exe()?.with_file_name("t3").join("t3_browser.py");
         ensure!(helper.is_file(),"T3 host tools are missing");

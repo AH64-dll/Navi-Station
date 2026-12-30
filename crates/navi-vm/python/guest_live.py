@@ -1,0 +1,195 @@
+"""Command service inside a running Navi OS machine.
+
+Navi passes this file to the guest at startup, so the disk image does not need
+to change with it. It reads one JSON request per line from a private channel to
+the host and answers each one. Commands run as the desktop user.
+"""
+import json
+import os
+import pwd
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+PORT = "/dev/virtio-ports/org.navi.live"
+KEEP = 1024**2  # Output kept per command. Older output is dropped.
+REPLY = 48 * 1024
+RUNNING = 24
+FINISHED = 60
+
+
+class Output:
+    """The newest output of one command, and how much of it was already read."""
+
+    def __init__(self):
+        self.data = bytearray()
+        self.start = 0
+        self.seen = 0
+        self.lock = threading.Lock()
+
+    def add(self, chunk):
+        with self.lock:
+            self.data += chunk
+            extra = len(self.data) - KEEP
+            if extra > 0:
+                del self.data[:extra]
+                self.start += extra
+
+    def take(self):
+        with self.lock:
+            missed = max(0, self.start - self.seen)
+            fresh = bytes(self.data[max(0, self.seen - self.start):])
+            self.seen = self.start + len(self.data)
+        # Failures are usually explained at the end, so keep both ends.
+        if len(fresh) > REPLY:
+            cut = len(fresh) - REPLY
+            fresh = fresh[:REPLY // 3] + b"\n... %d bytes left out by Navi ...\n" % cut + fresh[-(REPLY * 2 // 3):]
+        if missed:
+            fresh = b"... %d earlier bytes left out by Navi ...\n" % missed + fresh
+        return fresh.decode("utf-8", "replace")
+
+
+class Command:
+    def __init__(self, ident, group, folder, script, account):
+        self.id = ident
+        self.group = group
+        self.output = Output()
+        self.started = time.monotonic()
+        self.elapsed = None
+        self.stopped = False
+        home = account.pw_dir if account else os.environ.get("HOME", "/tmp")
+        work = os.path.join(home, "Code", folder)
+        env = dict(PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", LANG="C.UTF-8", TERM="dumb",
+                   NAVI_OS="1", NO_COLOR="1", PAGER="cat", GIT_TERMINAL_PROMPT="0",
+                   DEBIAN_FRONTEND="noninteractive", HOME=home)
+        who = {}
+        if account:
+            env.update(USER=account.pw_name, LOGNAME=account.pw_name, SHELL="/bin/bash",
+                       XDG_RUNTIME_DIR=f"/run/user/{account.pw_uid}")
+            who = dict(user=account.pw_uid, group=account.pw_gid,
+                       extra_groups=os.getgrouplist(account.pw_name, account.pw_gid))
+        # The login shell makes the folder, so it belongs to the user.
+        start = 'mkdir -p "$1" && cd "$1" && exec bash -c "$2"'
+        self.proc = subprocess.Popen(["/bin/bash", "-lc", start, "navi", work, script], env=env, cwd="/",
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, start_new_session=True,
+                                     preexec_fn=prepare, **who)
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+        self.done = threading.Event()
+        threading.Thread(target=self.wait, daemon=True).start()
+
+    def read(self):
+        # A server left running in the background keeps this open after the shell ends.
+        while chunk := os.read(self.proc.stdout.fileno(), 65536):
+            self.output.add(chunk)
+
+    def wait(self):
+        self.proc.wait()
+        self.elapsed = time.monotonic() - self.started
+        self.reader.join(0.5)
+        self.done.set()
+
+    def stop(self):
+        self.stopped = True
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(self.proc.pid, sig)
+            except ProcessLookupError:
+                return
+            self.done.wait(3)
+
+    def report(self):
+        finished = self.done.is_set()
+        return dict(id=self.id, running=not finished, output=self.output.take(), stopped=self.stopped,
+                    exit=self.proc.returncode if finished else None,
+                    elapsed_ms=round((self.elapsed if finished else time.monotonic() - self.started) * 1000))
+
+
+def prepare():
+    # The service is protected when memory runs out. A command must not be.
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("300")
+    except OSError:
+        pass
+
+
+class Service:
+    def __init__(self, account):
+        self.account = account
+        self.commands = {}
+        self.lock = threading.Lock()
+
+    def handle(self, request):
+        op = request["op"]
+        if op == "hello":
+            return dict(ready=True)
+        if op == "run":
+            with self.lock:
+                if sum(not c.done.is_set() for c in self.commands.values()) >= RUNNING:
+                    raise RuntimeError("Too many commands are running. Stop one or wait for it to finish.")
+                old = [k for k, c in self.commands.items() if c.done.is_set()]
+                for ident in old[:max(0, len(old) - FINISHED)]:
+                    del self.commands[ident]
+                command = Command(request["id"], request["group"], request["folder"], request["script"], self.account)
+                self.commands[command.id] = command
+            command.done.wait(request["wait"])
+            return command.report()
+        if op == "stop_group":
+            chosen = [c for c in list(self.commands.values()) if c.group == request["group"]]
+            for command in chosen:
+                command.stop()
+            return dict(stopped=len(chosen))
+        command = self.commands.get(request["id"])
+        if command is None:
+            raise RuntimeError("That command is no longer available. Navi OS may have restarted since.")
+        if op == "stop":
+            command.stop()
+        elif op == "read":
+            command.done.wait(request["wait"])
+        else:
+            raise RuntimeError("Unknown request")
+        return command.report()
+
+
+def serve(stream, account):
+    service = Service(account)
+    sending = threading.Lock()
+
+    def answer(line):
+        ticket = None
+        try:
+            request = json.loads(line)
+            ticket = request["ticket"]
+            reply = service.handle(request)
+        except Exception as exc:  # The host must always get an answer.
+            reply = dict(error=str(exc) or type(exc).__name__)
+        data = json.dumps(dict(reply, ticket=ticket)).encode() + b"\n"
+        with sending:
+            view = memoryview(data)
+            while view:
+                view = view[stream.write(view):]
+
+    pending = bytearray()
+    while True:
+        chunk = stream.read(65536)
+        if not chunk:
+            time.sleep(0.1)
+            continue
+        pending += chunk
+        while (end := pending.find(b"\n")) >= 0:
+            line = bytes(pending[:end])
+            del pending[:end + 1]
+            threading.Thread(target=answer, args=(line,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    for _ in range(100):
+        if os.path.exists(PORT):
+            break
+        time.sleep(0.1)
+    with open(PORT, "r+b", buffering=0) as port:
+        serve(port, pwd.getpwuid(int(sys.argv[1])))

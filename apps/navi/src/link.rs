@@ -20,7 +20,7 @@ const SUPPORTED: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11
 
 /// Tool names as Claude Code exposes them, for `--allowedTools`.
 const CLAUDE_TOOLS: &str =
-    "mcp__navi__navi_progress,mcp__navi__navi_report_progress,mcp__navi__navi_track_task,mcp__navi__navi_run_in_vm,mcp__navi__navi_vm_result";
+    "mcp__navi__navi_progress,mcp__navi__navi_report_progress,mcp__navi__navi_track_task,mcp__navi__navi_os_run,mcp__navi__navi_os_output,mcp__navi__navi_run_in_vm,mcp__navi__navi_vm_result";
 
 /// Server instructions: what the model is told when the link starts.
 pub const INSTRUCTIONS: &str = "Navi is the user's desktop station. It tracks how complete this project is, overall and per part, and shows it on screen and by voice. Keep it accurate: after finishing meaningful work, or when asked how far along the project is, call navi_progress to see what is recorded, then navi_report_progress with your honest estimate for each part you assessed and for the whole project. Use navi_track_task when you start, finish, or get blocked on a concrete task. Evidence must name what you checked (files read, tests run, behavior verified). Never inflate: untested or stubbed work is not done.";
@@ -87,7 +87,7 @@ fn vm_tools() -> [Value; 2] {
         json!({
             "name": "navi_run_in_vm",
             "title": "Request a job in the virtual machine",
-            "description": "Ask the user to run a script in an offline, disposable Linux virtual machine. Use it to try risky commands, test on Linux or run code you do not trust. `bash` runs in Navi OS, a full Linux system with common developer tools. `python` runs in Navi Mini, a small and faster system with only Python. The machine has no network and cannot see the project, so put every file the job needs in the script. The job waits until the user approves it in Navi. It can run for about two minutes. Returns a job id for navi_vm_result.",
+            "description": "Ask the user to run one script in an offline Linux virtual machine that is deleted afterwards. Use it for risky commands or code you do not trust. For normal work use navi_os_run if you have it. `bash` runs in Navi OS, a full Linux system with common developer tools. `python` runs in Navi Mini, a small and faster system with only Python. The machine has no network and cannot see the project, so put every file the job needs in the script. The job waits until the user approves it in Navi. It can run for about two minutes. Returns a job id for navi_vm_result.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -112,6 +112,98 @@ fn vm_tools() -> [Value; 2] {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
     ]
+}
+
+/// Tools for the project's own place in Navi OS. The user allows a project once.
+/// The program that owns the machine checks that permission for every command.
+fn os_tools() -> [Value; 2] {
+    let wait = json!({"type": "integer", "minimum": 1, "maximum": 600,
+        "description": "Seconds to wait for it to finish. Default 45. Keep it below your own tool time limit."});
+    [
+        json!({
+            "name": "navi_os_run",
+            "title": "Run a command in Navi OS",
+            "description": "Run a Bash command or script in Navi OS, a Linux machine that is yours to use. It stays on, keeps files, installed programs and background services, and normally has internet. `sudo` needs no password, so install whatever is missing. Node, uv, Rust, GCC, Git and Google Chrome (headless) are already there. Every command starts in this project's folder under ~/Code. The machine cannot see files on the user's PC: clone the repository or write the files you need. Other projects the user allowed share the machine. The first use in a project asks the user once. A command that is still running after the wait returns an id for navi_os_output and keeps running.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Bash command or script, up to 64 KiB. It has no keyboard input."},
+                    "wait_seconds": wait.clone()
+                },
+                "required": ["command"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
+        }),
+        json!({
+            "name": "navi_os_output",
+            "title": "Follow or stop a Navi OS command",
+            "description": "Read the new output of a command from navi_os_run, waiting for it to finish, or stop it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The command id."},
+                    "wait_seconds": wait,
+                    "stop": {"type": "boolean", "description": "Stop the command and everything it started."}
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        }),
+    ]
+}
+
+fn call_os(
+    name: &str,
+    arguments: &Value,
+    scope: Option<&str>,
+    run: impl Fn(&[&str], &[u8]) -> Result<Value>,
+) -> Result<String> {
+    let project = scope.ok_or("Navi OS needs an agent linked to one project. Start it from a project in Navi.")?;
+    let wait = match &arguments["wait_seconds"] {
+        Value::Null => 45,
+        value => value.as_u64().filter(|n| (1..=600).contains(n)).ok_or("wait_seconds must be 1 to 600")?,
+    }
+    .to_string();
+    let reply = if name == "navi_os_run" {
+        let script = arguments["command"].as_str().unwrap_or_default();
+        if script.trim().is_empty() || script.len() > 65536 || script.contains('\0') {
+            return Err("command must be text of at most 64 KiB".into());
+        }
+        run(&["os", "run", "--project-id", project, "--wait", &wait], script.as_bytes())?
+    } else {
+        let id = arguments["id"].as_str().unwrap_or_default();
+        if id.len() != 12 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err("id must be the one returned by navi_os_run".into());
+        }
+        let op = if arguments["stop"] == true { "stop" } else { "read" };
+        run(&["os", op, "--project-id", project, "--id", id, "--wait", &wait], b"")?
+    };
+    match reply["permission"].as_str() {
+        Some("declined") => {
+            return Ok("The user chose not to let this project work freely in Navi OS. Do not ask again. Use navi_run_in_vm, which they approve each time, or work without it.".into());
+        }
+        Some(_) => {
+            return Ok("Nothing ran. Navi has asked the user to allow this project in Navi OS. Tell them to choose Allow in Navi under Settings, Virtual machine, Navi OS. Try again after they say it is done.".into());
+        }
+        None => {}
+    }
+    if reply["starting"] == true {
+        return Ok("Nothing ran yet. Navi OS is still starting. Run the command again in a few seconds.".into());
+    }
+    let id = reply["command"].as_str().ok_or("Navi OS returned no command id")?;
+    let mut text = if reply["running"] == true {
+        format!("Still running. Call navi_os_output with id {id} to follow or stop it.")
+    } else if reply["stopped"] == true {
+        "Stopped.".to_string()
+    } else {
+        format!("Exit code {}.", reply["exit"].as_i64().unwrap_or(-1))
+    };
+    let output = reply["output"].as_str().unwrap_or_default();
+    text.push_str(if output.is_empty() { "\n\nNo new output." } else { "\n\nOutput:\n" });
+    text.push_str(output);
+    Ok(text)
 }
 
 /// Run the VM companion and read its JSON reply.
@@ -255,6 +347,9 @@ fn tools(scoped: bool) -> Value {
     }
     if vm_linked() {
         list.as_array_mut().unwrap().extend(vm_tools());
+        if scoped {
+            list.as_array_mut().unwrap().extend(os_tools());
+        }
     }
     list
 }
@@ -288,6 +383,8 @@ fn call_tool(
             Some("navi_track_task") => &["task", "state", "part", "evidence", "percent"],
             Some("navi_run_in_vm") => &["language", "script"],
             Some("navi_vm_result") => &["job"],
+            Some("navi_os_run") => &["command", "wait_seconds"],
+            Some("navi_os_output") => &["id", "wait_seconds", "stop"],
             _ => return tool_error("Unknown scoped progress tool"),
         };
         if (params.get("arguments").is_some() && !arguments.is_object())
@@ -369,6 +466,13 @@ fn call_tool(
         name @ ("navi_run_in_vm" | "navi_vm_result") => {
             if vm_linked() {
                 call_vm(name, arguments, scope, companion)
+            } else {
+                Err("Navi VM is not installed. The user can add it with Navi Setup.".into())
+            }
+        }
+        name @ ("navi_os_run" | "navi_os_output") => {
+            if vm_linked() {
+                call_os(name, arguments, scope, companion)
             } else {
                 Err("Navi VM is not installed. The user can add it with Navi Setup.".into())
             }
@@ -924,6 +1028,46 @@ fn shell_word(text: &str) -> String {
 #[cfg(test)]
 mod agent_link_tests {
     use super::*;
+    #[test]
+    fn navi_os_commands_carry_the_linked_project() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let machine = |reply: Value| {
+            let calls = &calls;
+            move |args: &[&str], input: &[u8]| {
+                calls.borrow_mut().push((args.join(" "), input.to_vec()));
+                Ok(reply.clone())
+            }
+        };
+        let project = Some("prj-12345678");
+        let ask = json!({"command":"npm test"});
+        let done = json!({"command":"0123456789ab","running":false,"exit":3,"output":"boom"});
+        let text = call_os("navi_os_run", &ask, project, machine(done)).unwrap();
+        assert!(text.starts_with("Exit code 3.") && text.ends_with("boom"));
+        assert_eq!(
+            calls.borrow()[0],
+            ("os run --project-id prj-12345678 --wait 45".to_string(), b"npm test".to_vec())
+        );
+        let busy = json!({"command":"0123456789ab","running":true,"output":""});
+        let text = call_os("navi_os_run", &ask, project, machine(busy)).unwrap();
+        assert!(text.contains("navi_os_output with id 0123456789ab"));
+        for (reply, words) in [
+            (json!({"permission":"asked"}), "asked the user"),
+            (json!({"permission":"declined"}), "Do not ask again"),
+            (json!({"starting":true}), "still starting"),
+        ] {
+            assert!(call_os("navi_os_run", &ask, project, machine(reply)).unwrap().contains(words));
+        }
+        let stop = json!({"id":"0123456789ab","stop":true,"wait_seconds":5});
+        let stopped = json!({"command":"0123456789ab","running":false,"stopped":true});
+        call_os("navi_os_output", &stop, project, machine(stopped)).unwrap();
+        assert!(calls.borrow().last().unwrap().0.starts_with("os stop --project-id prj-12345678 --id 0123456789ab"));
+        let never = |_: &[&str], _: &[u8]| -> Result<Value> { panic!("must not run") };
+        assert!(call_os("navi_os_run", &ask, None, never).is_err());
+        assert!(call_os("navi_os_run", &json!({"command":" "}), project, never).is_err());
+        assert!(call_os("navi_os_run", &json!({"command":"ls","wait_seconds":9999}), project, never).is_err());
+        assert!(call_os("navi_os_output", &json!({"id":"--confirm"}), project, never).is_err());
+    }
+
     #[test]
     fn vm_jobs_stay_in_their_project_and_wait_for_the_user() {
         let id = "a".repeat(32);

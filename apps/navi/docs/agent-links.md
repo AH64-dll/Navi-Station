@@ -1,6 +1,6 @@
 # Connecting Codex or Antigravity to one Navi project
 
-These clients can call three **local MCP tools**: `navi_progress` reads the selected project's progress; `navi_report_progress` records an estimate with evidence; `navi_track_task` records tasks. Reports are not verified completion. On Windows with Navi VM installed there are two more: `navi_run_in_vm` asks the owner to run a script in an offline virtual machine and `navi_vm_result` reads the outcome. A request waits until the owner reads and approves it in Navi. The interface cannot run commands on this PC, browse your desktop, switch projects or obtain credentials.
+These clients can call three **local MCP tools**: `navi_progress` reads the selected project's progress; `navi_report_progress` records an estimate with evidence; `navi_track_task` records tasks. Reports are not verified completion. On Windows with Navi VM installed there are four more. `navi_os_run` and `navi_os_output` run commands in Navi OS, once the owner has allowed the project. `navi_run_in_vm` asks the owner to approve one script in an offline virtual machine and `navi_vm_result` reads the outcome. The interface cannot run commands on this PC, browse your desktop, switch projects or obtain credentials.
 
 This is a connection **from the coding agent to Navi**. It does not open a live provider account or allow Navi to control an existing signed-in editor.
 
@@ -8,7 +8,7 @@ This is a connection **from the coding agent to Navi**. It does not open a live 
 2. Within that workspace, run `navid link codex --project-id prj-0123abcd` or `navid link antigravity --project-id prj-0123abcd`. Replace the example ID. These commands print a config without installing software or changing files.
 3. Review the binary path, runtime directory, and project ID. Add the entry only to the intended profile: Codex trusted project config or a dedicated `CODEX_HOME`; in Antigravity, use the active file from MCP Servers settings and merge under `mcpServers`. Do not overwrite an existing config or insert credentials.
 4. Refresh the client, check the available tools and call `navi_progress` with `{}`. The client, server binary and station must share the authorized workspace. Do **not** mount a host socket or copy provider credentials into a sandbox to enable this. If the client is unavailable there, leave it disconnected. Connecting the legacy unscoped `navid mcp` is not equivalent.
-5. Disable/remove the `navi` entry and refresh the client to disconnect. Client permissions for its own shell or files remain separate from these three tools.
+5. Disable/remove the `navi` entry and refresh the client to disconnect. Client permissions for its own shell or files remain separate from these tools.
 
 **Evidence:** Linux Codex CLI 0.172.0-alpha.2, using a new temporary profile, accepted the generated TOML and launched the stdio server to discover all three tools without an account or paid model turn. No general version floor is implied. Google documents the same local stdio `command`, `args`, and `env` transport. Its generated manifest and the protocol are fixture-tested; a live Antigravity client is not certified. The smoke recipe uses the 2025-11-25 MCP handshake. Platforms other than Linux still need testing.
 

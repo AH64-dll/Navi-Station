@@ -57,6 +57,10 @@ Add `-Python` with the folder of a python.org installation to `package.ps1`. The
 
 `NaviSetup.exe` is the program in `windows/setup`, then the package as a ZIP, then a footer with the manifest digest. The window starts `installer.py` from the package for every change. The copy in the installation folder has no package and can only manage what is installed. The Navi OS disk is a separate file.
 
+## Test agents in Navi OS
+
+`machine_test.py`, `net_guard_test.py` and `job_failure_test.py` need only the package. `machine_live_test.py` starts the real machine several times and also needs `NAVI_TEST_OS` with the path of a Navi OS disk, internet and about 5 GB of free memory. The disk is only read.
+
 ## Evidence and outstanding work
 
 - The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.

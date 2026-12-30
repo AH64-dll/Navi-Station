@@ -20,6 +20,8 @@ import tempfile
 sys.path.insert(0, str(here))
 import bootstrap
 import certificates
+import navi_machine
+import net_guard
 import os_image
 import tuning
 
@@ -75,14 +77,16 @@ def publish(path, data):
         tmp.unlink(missing_ok=True)
 
 
-def current():
-    with (root / "browser.lock").open("a+b") as lock:
+def current(machine=False):
+    """The one-off session, or the saved machine that stays on between commands."""
+    name = "machine" if machine else "browser"
+    with (root / f"{name}.lock").open("a+b") as lock:
         lock.seek(0)
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             try:
-                data = json.loads((root / "active.json").read_bytes())
+                data = json.loads((root / ("machine.json" if machine else "active.json")).read_bytes())
             except FileNotFoundError:
                 return {"state": "initializing"}
             if uuid.UUID(hex=data["generation"]).hex != data["generation"]:
@@ -104,6 +108,9 @@ def inspect(command, confirm, expected):
             if p.stat().st_size <= 65536
         ]
     active = current()
+    saved = current(True)
+    if active["state"] == "stopped" or command == "stop" and expected == saved.get("generation"):
+        active = saved
     if command == "telemetry":
         return {
             "t3": active,
@@ -323,7 +330,7 @@ def lifetime():
         kernel.CloseHandle(job)
 
 
-def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None, kind="fixture", goal=None, admitted=None):
+def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None, kind="fixture", goal=None, admitted=None, hidden=False):
     selected = check_base(graphics, console)
     standalone_base = not is_acer_backed(selected)
     os_cfg = load_os_config()
@@ -331,7 +338,10 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
     vm_cfg = os_cfg.get("virtual_machine", {})
     power = vm_cfg.get("power_policy", "balanced")
     label = "Navi OS" if standalone_base else "Navi T3 OS"
-    # Only an open window can use the internet. Agent jobs always stay offline.
+    state_file = root / ("machine.json" if persistent else "active.json")
+    # The saved Navi OS also takes commands from projects the owner allowed.
+    live_machine = persistent and standalone_base
+    # One-off agent jobs always stay offline.
     online = console and standalone_base and os_cfg.get("security", {}).get("network_policy") == "internet"
     profile = os_cfg.get("navi_os", {}).get("profile", "worker")
     if console and (task or graphics or probe):
@@ -412,11 +422,11 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         "-nodefaults",
         "-no-user-config",
         "-display",
-        "sdl,gl=off" if console else "egl-headless" if graphics else "none",
+        "sdl,gl=off,window-close=off" if live_machine else "sdl,gl=off" if console else "egl-headless" if graphics else "none",
         "-device",
         "virtio-vga-gl" if graphics else "VGA",
         "-nic",
-        "user,model=virtio-net-pci" if online else "none",
+        "none",
         "-monitor",
         "none",
         "-qmp",
@@ -429,10 +439,19 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         f"file={run.name},format=qcow2,if=none,id=rootdisk" + (",discard=unmap" if bus != "ide" else ""),
         *storage_device_args(bus),
     ]
+    guard = None
+    if online or live_machine:
+        guard = net_guard.Guard()
+        args += ["-netdev", "user,id=net0,ipv6=off", "-device", "virtio-net-pci,netdev=net0", *guard.arguments()]
     if console:
         if persistent:
-            args += ["-no-shutdown", "-no-reboot"]
-        title = (f"{label} - {'internet on' if online else 'offline'} - "
+            args += ["-no-shutdown"]
+        if live_machine:
+            args += navi_machine.arguments(gen)
+        elif persistent:
+            args += ["-no-reboot"]
+        title = (f"{label} - changes are saved when you shut it down" if live_machine else
+                 f"{label} - {'internet on' if online else 'offline'} - "
                  f"{'changes are kept after shutdown' if persistent else 'changes are discarded'}")
         args += ["-name", title, "-audiodev", "none,id=silent"]
     else:
@@ -471,15 +490,19 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             stdin=subprocess.DEVNULL,
             # Background jobs should not slow down the apps in front of them.
             creationflags=subprocess.CREATE_NO_WINDOW
-            | (0 if console or power == "performance" else subprocess.BELOW_NORMAL_PRIORITY_CLASS),
+            | (0 if console and not hidden or power == "performance" else subprocess.BELOW_NORMAL_PRIORITY_CLASS),
         )
         copier = threading.Thread(target=keep_log, args=(proc.stderr, log), daemon=True)
         copier.start()
         start = time.monotonic()
         client = None
         pipe = None
+        machine = None
+        pressure = None
         try:
             attach(proc)
+            if live_machine:
+                threading.Thread(target=navi_machine.show_window, args=(proc.pid, not hidden, 30), daemon=True).start()
             for _ in range(150):
                 if proc.poll() is not None:
                     raise RuntimeError((folder / "qemu.log").read_text()[-480:])
@@ -501,6 +524,8 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 or owner.value != proc.pid
             ):
                 raise RuntimeError("Unexpected monitor owner")
+            if live_machine:
+                machine = navi_machine.Machine(root, gen, proc.pid)
             if not console:
                 client = worker(gen, folder, proc, graphics, task, attach, kind, goal)
 
@@ -521,6 +546,8 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                         time.sleep(0.04)
                         continue
                     msg = json.loads(pipe.readline())
+                    if msg.get("event") == "RESET" and machine:
+                        machine.channel.restarted()
                     if msg.get("event") == "SHUTDOWN":
                         reason = msg.get("data", {}).get("reason")
                         guest_shutdown |= reason == "guest-shutdown" or (reason == "guest-reset" and powerdown is not None)
@@ -540,6 +567,8 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             if "QMP" not in receive():
                 raise RuntimeError("Invalid monitor greeting")
             cmd("qmp_capabilities")
+            if machine:
+                machine.tick(cmd)
             cmd("cont")
             if not cmd("query-status")["running"]:
                 raise RuntimeError("Windows reported a stopped VM")
@@ -560,7 +589,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 "network": online,
                 "dynamic": prefs["dynamic"] and not diagnostic,
             }
-            publish(root / "active.json", live)
+            publish(state_file, live)
             changes = []
             last = start
 
@@ -593,22 +622,30 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             while console or client.poll() is None:
                 if console and proc.poll() is not None:
                     if proc.returncode:
-                        raise RuntimeError("T3 console terminated unexpectedly")
+                        raise RuntimeError(f"{label} stopped unexpectedly")
                     break
                 if console and observer is not None:
                     observer(cmd, folder)
+                if machine:
+                    machine.tick(cmd)
+                    if live["network"] != machine.network or live.get("ready") != machine.channel.ready.is_set():
+                        live.update(network=machine.network, ready=machine.channel.ready.is_set())
+                        publish(state_file, live)
                 if persistent:
                     if cmd("query-status")["status"] == "shutdown":
                         cmd("quit")
                         proc.wait(15)
                         break
-                    if stop.exists() and powerdown is None:
+                    if (stop.exists() or pressure) and powerdown is None:
+                        if machine:
+                            machine.stopping = True
+                            cmd("set-action", reboot="shutdown")
                         # Navi OS 0.1.0+ honors ACPI powerdown; retain Ctrl+Alt+Del fallback for legacy 0.0.5.
                         cmd("system_powerdown")
                         powerdown = time.monotonic()
                         fallback_sent = False
                         live["state"] = "stopping"
-                        publish(root / "active.json", live)
+                        publish(state_file, live)
                     if powerdown and not fallback_sent and time.monotonic() - powerdown > 10:
                         cmd("send-key", keys=[{"type": "qcode", "data": key}
                                               for key in ("ctrl", "alt", "delete")])
@@ -631,6 +668,12 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 overlay_now = run.stat().st_size
                 avail_now = available()
                 free_now = shutil.disk_usage(root).free
+                if machine and not pressure and (overlay_now > budget or avail_now < 1500 or free_now < 1024**3):
+                    # Shut down properly while there is still room to, so nothing is lost.
+                    pressure = "memory" if avail_now < 1500 else "disk space"
+                if pressure and avail_now > 600 and free_now > 256 * 1024**2:
+                    time.sleep(0.5)
+                    continue
                 if (
                     overlay_now > budget
                     or avail_now < 1500
@@ -653,7 +696,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                         overlay_bytes=run.stat().st_size,
                         elapsed_seconds=round(last - start, 1),
                     )
-                    publish(root / "active.json", live)
+                    publish(state_file, live)
                     floor = tuning.OS_FLOOR if standalone_base else 4096
                     if live["dynamic"] and floor <= actual <= ram:
                         target = tuning.balance(actual, ram, free, floor, reserve)
@@ -668,6 +711,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             if console:
                 return dict(mode="console", generation=gen, cpus=cpus, memory_mib=ram,
                             dynamic=live["dynamic"], network=online, temporary=not persistent,
+                            low_on=pressure,
                             changes=changes, elapsed_seconds=round(time.monotonic()-start, 1))
             if client.returncode:
                 raise RuntimeError((folder / "client.log").read_text()[-450:])
@@ -683,7 +727,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 host_rss_mib = _hw.measure_process_host_rss_mib(proc.pid)
             except Exception:
                 pass
-            publish(root / "active.json", dict(live, state="stopping"))
+            publish(state_file, dict(live, state="stopping"))
             shutdown_start = time.monotonic()
             acpi_graceful = False
             cmd("system_powerdown")
@@ -694,6 +738,10 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 cmd("quit")
             shutdown_seconds = round(time.monotonic() - shutdown_start, 2)
         finally:
+            if machine:
+                machine.close()
+            if guard:
+                guard.close()
             if proc.poll() is None:
                 try:
                     proc.wait(4)
@@ -773,6 +821,7 @@ def main():
     parser.add_argument("--confirm", action="store_true")
     parser.add_argument("--diagnostic", action="store_true")
     parser.add_argument("--persistent", action="store_true")
+    parser.add_argument("--hidden", action="store_true")
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument("--recover", dest="recovery", action="store_const", const="recover")
     recovery.add_argument("--rollback", dest="recovery", action="store_const", const="rollback")
@@ -781,7 +830,7 @@ def main():
     parser.add_argument("--accel", choices=["whpx", "tcg"], default="whpx")
     parser.add_argument("--storage-bus", choices=["ide", "virtio-blk", "virtio-scsi"], default=None)
     opts = parser.parse_args()
-    if opts.persistent and opts.command != "console" or opts.recovery and not opts.persistent:
+    if opts.persistent and opts.command != "console" or (opts.recovery or opts.hidden) and not opts.persistent:
         parser.error("Use recovery options only with console --persistent")
     if not root.is_absolute() or root.resolve() != root:
         raise ValueError("Use a local private VM directory")
@@ -840,7 +889,10 @@ def explain(generation, task, exc):
 def run_fixture(opts, task=None, observer=None):
     import assignments
 
-    with (root / "browser.lock").open("a+b") as lock:
+    persistent = getattr(opts, "persistent", False)
+    state_file = root / ("machine.json" if persistent else "active.json")
+    # The saved machine can stay on while one-off jobs run beside it.
+    with (root / ("machine.lock" if persistent else "browser.lock")).open("a+b") as lock:
         lock.seek(0)
         for attempt in range(10):
             try:
@@ -848,12 +900,16 @@ def run_fixture(opts, task=None, observer=None):
                 break
             except PermissionError:
                 if attempt == 9:
-                    raise RuntimeError("The virtual machine is busy. Wait for the current job or window to close.") from None
+                    raise RuntimeError("Navi OS is already on." if persistent else
+                                       "The virtual machine is busy. Wait for the current job or window to close.") from None
                 time.sleep(0.05)
         generation = uuid.uuid4().hex
         claimed = False
         kind, goal, admitted = "fixture", None, None
-        publish(root / "active.json", {"state": "starting", "generation": generation})
+        if persistent:
+            for name in ("machine.key", "machine-error.json"):
+                (root / name).unlink(missing_ok=True)
+        publish(state_file, {"state": "starting", "generation": generation})
         try:
             if os.path.lexists(root / ".paused"):
                 raise RuntimeError("Local work paused")
@@ -877,7 +933,8 @@ def run_fixture(opts, task=None, observer=None):
                     task,
                     console=getattr(opts, "command", None) == "console",
                     observer=observer,
-                    persistent=getattr(opts, "persistent", False),
+                    persistent=persistent,
+                    hidden=getattr(opts, "hidden", False),
                     recovery=getattr(opts, "recovery", None),
                     storage_bus=getattr(opts, "storage_bus", None),
                     kind=kind,
@@ -885,6 +942,10 @@ def run_fixture(opts, task=None, observer=None):
                     admitted=admitted,
                 )
             release_base_cache(selected_for_cache)
+            if persistent and result.get("low_on"):
+                navi_machine.write(root / "machine-error.json", dict(
+                    error=f"Navi OS shut down because this PC was low on {result['low_on']}. Your changes were saved.",
+                    at=int(time.time())))
             if claimed:
                 result["assignment"] = assignments.finish(
                     root, task, "completed" if result.get("exit", 0) == 0 else "review")
@@ -893,9 +954,11 @@ def run_fixture(opts, task=None, observer=None):
         except Exception as exc:
             if claimed:
                 explain(generation, task, exc)
+            if persistent:
+                navi_machine.write(root / "machine-error.json", dict(error=str(exc)[:500], at=int(time.time())))
             raise
         finally:
-            (root / "active.json").unlink(missing_ok=True)
+            state_file.unlink(missing_ok=True)
             (root / ("stop-" + generation)).unlink(missing_ok=True)
             if claimed:
                 assignments.finish(root, task, "review")

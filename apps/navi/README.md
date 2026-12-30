@@ -368,7 +368,8 @@ no user config file is touched:
 | Pi | `--append-system-prompt` telling it to run `navid progress` from its shell tool |
 
 A profile opts out with `"link": false`. `navid mcp` speaks newline-delimited JSON-RPC
-2.0 over stdio (MCP 2024-11-05 through 2025-11-25) and offers three tools:
+2.0 over stdio (MCP 2024-11-05 through 2025-11-25) and offers three tools. On Windows with Navi VM there are four more for
+virtual machines, described in [agent links](docs/agent-links.md):
 
 - `navi_progress` reads the record: headline and basis, each part, the task checklist,
   and the subjects of up to five commits that landed after the basis estimate.

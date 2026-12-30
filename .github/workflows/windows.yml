@@ -39,7 +39,7 @@ jobs:
           $env:NAVI_TEST_SETUP="$env:RUNNER_TEMP\NaviSetup.exe"
           python -B windows/setup/build.py $env:NAVI_TEST_PACKAGE $env:NAVI_TEST_SETUP
           if($LASTEXITCODE){ throw 'Setup build failed' }
-          foreach($test in @('base_package_test','installer_test','setup_test','navi_os_settings_test','transport_test','browser_test','connect_test','routine_test','migration_test','migration_edit_test','upgrade_test','resource_test','job_failure_test','acer_test','session_test','path_test','station_crash_test')){
+          foreach($test in @('base_package_test','installer_test','setup_test','navi_os_settings_test','transport_test','browser_test','connect_test','routine_test','migration_test','migration_edit_test','upgrade_test','resource_test','job_failure_test','machine_test','net_guard_test','acer_test','session_test','path_test','station_crash_test')){
             python -B "windows/$test.py"
             if($LASTEXITCODE){ throw $test }
           }

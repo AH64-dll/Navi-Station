@@ -9,8 +9,22 @@ import json,re
 # An agent's request waits in the Jobs list until someone reads it and chooses Run.
 job=re.search(r"[0-9a-f]{32}",subprocess.run([pkg/"navid.exe","vm","enqueue","--kind","python"],input=b"print('ran after approval')",env=env,check=True,capture_output=True).stdout.decode()).group()
 env["NAVI_TEST_JOB"]=job
+(home/"Demo").mkdir()
 p=subprocess.Popen([pkg/"navid.exe","serve"],cwd=pkg,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+def vm(*args):
+    return json.loads(subprocess.check_output([pkg/"navid.exe","vm",*args],env=env))
 try:
+    import threading,time
+    for _ in range(80):
+        if (home/"runtime"/"station.sock").exists(): break
+        time.sleep(.1)
+    added=json.loads(subprocess.check_output([pkg/"navid.exe","rpc",json.dumps({"op":"project_add","params":{"name":'Demo & "Co"',"path":str(home/"Demo")}})],env=env))
+    project=env["NAVI_TEST_PROJECT"]=added["result"]["project"]["id"]
+    # An agent asks while Navi is open. It must raise a notice and wait for an answer.
+    def ask():
+        time.sleep(6)
+        vm("os","decide","--confirm","--project-id",project,"--state","asked","--name","Demo")
+    threading.Thread(target=ask,daemon=True).start()
     r=subprocess.run([pkg/"Navi.exe"],env=env,cwd=pkg,timeout=90)
     print("host",r.returncode)
     for name in ["check.json"]+([] if not r.returncode else ["host-error.log"]):
@@ -22,6 +36,9 @@ try:
     ran=json.loads(subprocess.check_output([pkg/"navid.exe","vm","result","--task",job],env=env))
     assert ran["state"]=="completed" and "ran after approval" in ran["output"],ran
     print("Job was read, approved and run from the Jobs list")
+    assert json.loads((home/"allowed.json").read_text())[project]["state"]=="allowed" and vm("os","projects")[project]["state"]=="declined"
+    assert vm("os-settings")["settings"]["security"]["network_policy"]=="internet"
+    print("Project was allowed and refused again from the Navi OS list")
     reply=json.loads(subprocess.check_output([pkg/"navid.exe","rpc",json.dumps({"op":"status","params":{"sections":["settings"]}})],env=env,timeout=8))
     links={p["id"]:p.get("link") for p in reply["result"]["settings"]["profiles"]}
     assert links["codex"] is True and links["claude"] is False and links["opencode"] is True,links
