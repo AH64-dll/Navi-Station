@@ -129,7 +129,7 @@ document.addEventListener("DOMContentLoaded", () => {
       show.disabled=true;
       try{
         const d=await rpc("windows_vm_result",{task:job.id});
-        text.textContent=d.state==="queued"?d.goal:[d.exit===undefined?"":"Exit code "+d.exit+(d.timed_out?" (ran out of time)":""),d.output||"No output"].filter(Boolean).join("\n\n");
+        text.textContent=d.state==="queued"?d.goal:[d.exit===undefined?"":"Exit code "+d.exit+(d.timed_out?" (ran out of time)":""),d.error||d.output||"No output"].filter(Boolean).join("\n\n");
         text.hidden=false;
         // Only offer Run after the script has been shown.
         if(run)run.disabled=false;

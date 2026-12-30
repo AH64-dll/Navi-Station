@@ -209,7 +209,7 @@ def outcome(task):
         path = root / folder / generation / f"{row['id']}.json"
         if path.resolve() == path and path.is_file() and path.stat().st_size <= 1024**2:
             data = json.loads(path.read_bytes())
-            result.update({k: data[k] for k in ("exit", "timed_out", "output", "elapsed_ms") if k in data})
+            result.update({k: data[k] for k in ("exit", "timed_out", "output", "elapsed_ms", "error") if k in data})
             break
     return result
 

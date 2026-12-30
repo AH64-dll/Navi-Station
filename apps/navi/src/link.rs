@@ -187,6 +187,9 @@ fn call_vm(
     if let Some(exit) = job["exit"].as_i64() {
         text.push_str(&format!(" Exit code {exit}."));
     }
+    if let Some(error) = job["error"].as_str() {
+        text.push_str(&format!(" The virtual machine did not run it: {error}"));
+    }
     if let Some(output) = job["output"].as_str() {
         text.push_str(&format!("\n\nOutput:\n{output}"));
     }

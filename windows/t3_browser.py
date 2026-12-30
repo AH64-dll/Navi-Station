@@ -323,7 +323,7 @@ def lifetime():
         kernel.CloseHandle(job)
 
 
-def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None, kind="fixture", goal=None):
+def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None, kind="fixture", goal=None, admitted=None):
     selected = check_base(graphics, console)
     standalone_base = not is_acer_backed(selected)
     os_cfg = load_os_config()
@@ -361,6 +361,9 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
     if diagnostic:
         cpus = min(4, count, prefs["max_cpus"] or count)
         ram = 1280
+    elif admitted:
+        # Measured just before the job was claimed. The check below still protects Windows.
+        cpus, ram, reserve = admitted
     elif standalone_base:
         cpus, ram, reserve = tuning.os_plan(prefs, *tuning.windows_memory(), tuning.windows_total(),
                                             count, vm_cfg.get("host_reserve_mib", 0), power)
@@ -816,14 +819,22 @@ def release_base_cache(selected=None):
 def admit(opts):
     """Refuse a job for lack of memory before claiming it, so it stays queued."""
     if opts.diagnostic:
-        return
+        return None
     prefs, count = tuning.load(root), os.cpu_count() or 1
     if is_acer_backed(check_base(opts.graphics)):
-        tuning.browser_plan(prefs, *tuning.windows_memory(), count)
-    else:
-        cfg = load_os_config().get("virtual_machine", {})
-        tuning.os_plan(prefs, *tuning.windows_memory(), tuning.windows_total(), count,
-                       cfg.get("host_reserve_mib", 0), cfg.get("power_policy", "balanced"))
+        return *tuning.browser_plan(prefs, *tuning.windows_memory(), count), 4096
+    cfg = load_os_config().get("virtual_machine", {})
+    return tuning.os_plan(prefs, *tuning.windows_memory(), tuning.windows_total(), count,
+                          cfg.get("host_reserve_mib", 0), cfg.get("power_policy", "balanced"))
+
+
+def explain(generation, task, exc):
+    """Keep the reason a claimed job failed, for the owner and the agent that asked."""
+    folder = root / "browser-results" / generation
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{task}.json"
+    if not path.exists():
+        path.write_text(json.dumps(dict(error=str(exc)[:2000])), "utf-8")
 
 
 def run_fixture(opts, task=None, observer=None):
@@ -841,13 +852,13 @@ def run_fixture(opts, task=None, observer=None):
                 time.sleep(0.05)
         generation = uuid.uuid4().hex
         claimed = False
-        kind, goal = "fixture", None
+        kind, goal, admitted = "fixture", None, None
         publish(root / "active.json", {"state": "starting", "generation": generation})
         try:
             if os.path.lexists(root / ".paused"):
                 raise RuntimeError("Local work paused")
             if task:
-                admit(opts)
+                admitted = admit(opts)
                 kind, goal = assignments.claim(root, task, generation)
                 claimed = True
                 if kind not in ("fixture", "shell"):
@@ -871,6 +882,7 @@ def run_fixture(opts, task=None, observer=None):
                     storage_bus=getattr(opts, "storage_bus", None),
                     kind=kind,
                     goal=goal,
+                    admitted=admitted,
                 )
             release_base_cache(selected_for_cache)
             if claimed:
@@ -878,6 +890,10 @@ def run_fixture(opts, task=None, observer=None):
                     root, task, "completed" if result.get("exit", 0) == 0 else "review")
                 claimed = False
             return result
+        except Exception as exc:
+            if claimed:
+                explain(generation, task, exc)
+            raise
         finally:
             (root / "active.json").unlink(missing_ok=True)
             (root / ("stop-" + generation)).unlink(missing_ok=True)
