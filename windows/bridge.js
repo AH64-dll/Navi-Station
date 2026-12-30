@@ -60,84 +60,138 @@ document.addEventListener("DOMContentLoaded", () => {
   const settings = document.getElementById("settings-dialog");
   const group = document.createElement("fieldset");
   group.className = "connections";
-  group.innerHTML = `<legend>Virtual machine resources</legend>
-    <p class="hint" id="vm-check" role="status">Checking host…</p>
-    <label><input type="checkbox" id="vm-dynamic"> Dynamic balancing</label>
-    <div class="connection-row">
-      <label>RAM limit (GiB) <input type="number" id="vm-ram" min="0" max="264" step="1" style="width:6em"></label>
-      <label>vCPUs <input type="number" id="vm-cpu" min="0" max="128" step="1" style="width:5em"></label>
-    </div>
-    <p class="hint">T3 browser RAM accepts 4–264 GiB. With balancing on, 0 uses available capacity. With balancing off, 0 fixes RAM at 8 GiB. Zero vCPUs uses all logical processors. Changes apply at the next boot.</p>
-    <div class="connection-row">
-      <label>Graphics preference <select id="vm-gpu"><option>Auto</option><option>NVIDIA</option><option>AMD</option></select></label>
-      <button type="button" id="vm-save">Save VM settings</button>
-    </div>
-    <p class="hint">Applies to local inference and the T3 graphics test in the tray menu. T3 uses virtual OpenGL graphics. CUDA is unverified.</p>
-    <p class="hint" id="vm-message" role="status"></p>
-    <details id="vm-details"><summary>VM activity and queue</summary>
+  group.innerHTML = `<legend>Virtual machine</legend>
+    <p class="hint" id="vm-check" role="status">Checking this PC…</p>
+    <details id="vm-details"><summary>Jobs</summary>
+      <p class="hint">Agents can ask to run a script in an offline virtual machine. Nothing runs until you read it and choose Run.</p>
       <p id="vm-state" class="hint" role="status"></p>
       <div class="connection-row"><button type="button" id="vm-pause" disabled>Pause new jobs</button>
         <button type="button" id="vm-refresh">Refresh</button></div>
-      <p class="hint">Pausing blocks new local, Mini and T3 jobs. Running work continues.</p>
       <ol id="vm-jobs"></ol>
     </details>
-    <details id="navios-details"><summary>Navi OS 0.1.0 settings (Profile, Security, Updates, Recovery)</summary>
-      <p id="navios-effective" class="hint" role="status">Loading Navi OS state…</p>
+    <details id="vm-limits"><summary>Memory, processor and graphics</summary>
+      <label><input type="checkbox" id="vm-dynamic"> Adjust memory while running</label>
       <div class="connection-row">
-        <label>Profile <select id="navios-profile"><option value="worker">Worker</option><option value="browser">Browser</option><option value="development">Development</option><option value="desktop">Desktop</option><option value="sandbox">Sandbox</option><option value="maintenance">Maintenance</option><option value="recovery">Recovery</option></select></label>
-        <label>Power policy <select id="navios-power"><option value="balanced">Balanced</option><option value="performance">Performance</option><option value="efficiency">Efficiency</option></select></label>
+        <label>Memory limit (GiB) <input type="number" id="vm-ram" min="0" max="264" step="1" style="width:6em"></label>
+        <label>Processors <input type="number" id="vm-cpu" min="0" max="128" step="1" style="width:5em"></label>
       </div>
+      <p class="hint">0 lets Navi choose. A memory limit is 4 GiB or more. Changes apply the next time a virtual machine starts.</p>
       <div class="connection-row">
-        <label>Storage bus <select id="navios-bus"><option value="ide">IDE (safe default)</option><option value="virtio-blk">VirtIO Block</option><option value="virtio-scsi">VirtIO SCSI</option></select></label>
-        <label>Network policy <select id="navios-network"><option value="isolated">Isolated (no NIC)</option><option value="restricted">Restricted</option><option value="development">Development</option><option value="internet">Internet</option><option value="maintenance">Maintenance</option></select></label>
+        <label>Graphics <select id="vm-gpu"><option>Auto</option><option>NVIDIA</option><option>AMD</option><option>Intel</option></select></label>
+        <button type="button" id="vm-save">Save VM settings</button>
       </div>
+      <p class="hint">The graphics choice applies to local AI and the graphics test. Linux programs get accelerated OpenGL, not CUDA.</p>
+    </details>
+    <details id="navios-details"><summary>Navi OS</summary>
+      <p id="navios-effective" class="hint" role="status">Loading…</p>
       <div class="connection-row">
-        <label>Update channel <select id="navios-channel"><option value="stable">Stable</option><option value="beta">Beta</option><option value="nightly">Nightly</option><option value="pinned">Pinned</option></select></label>
-        <label>Maintenance <select id="navios-maint"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="manual">Manual</option></select></label>
+        <label>Speed <select id="navios-power"><option value="efficiency">Quiet: a third of the processors</option><option value="balanced">Balanced: two thirds</option><option value="performance">Fastest: all of them</option></select></label>
+        <label>Memory kept for Windows (MiB) <input type="number" id="navios-reserve" min="0" max="65536" step="256" style="width:7em"></label>
       </div>
+      <p class="hint">0 keeps an eighth of this PC's memory for Windows, between 2 and 4 GiB.</p>
+      <label><input type="checkbox" id="navios-internet"> Allow internet in the Navi OS window</label>
+      <p class="hint">Agent jobs always stay offline, whatever you choose here.</p>
       <div class="connection-row">
-        <label><input type="checkbox" id="navios-desktop"> On-demand desktop</label>
-        <label><input type="checkbox" id="navios-clipboard"> Clipboard sharing</label>
-        <label><input type="checkbox" id="navios-telemetry"> Telemetry</label>
-      </div>
-      <div class="connection-row">
-        <label><input type="checkbox" id="navios-auto-sec"> Auto security updates</label>
-        <label><input type="checkbox" id="navios-auto-snap"> Auto recovery snapshots</label>
-        <label><input type="checkbox" id="navios-auto-rb"> Auto rollback</label>
-      </div>
-      <div class="connection-row">
+        <label>Disk type <select id="navios-bus"><option value="auto">Automatic (recommended)</option><option value="virtio-scsi">VirtIO SCSI</option><option value="virtio-blk">VirtIO Block</option><option value="ide">IDE (compatibility)</option></select></label>
         <button type="button" id="navios-save">Save Navi OS settings</button>
       </div>
       <p class="hint" id="navios-message" role="status"></p>
-      <p class="hint" id="navios-unsupported"></p>
-    </details>`;
+    </details>
+    <p class="hint" id="vm-message" role="status"></p>`;
   panel.insertBefore(group,document.getElementById("connections"));
   const item = id => group.querySelector("#vm-"+id);
   const feedback = text => { item("message").textContent=text; };
-  let paused=false;
+  const kinds = {shell:"Bash script in Navi OS",python:"Python script in Navi Mini",fixture:"Browser test in Navi OS",text:"Local AI prompt"};
+  const states = {queued:"waiting for you",claimed:"running",completed:"finished",review:"did not succeed",cancelled:"declined"};
+  let paused=false, timer=0;
+  function element(tag,text,parent){
+    const e=document.createElement(tag);
+    if(text)e.textContent=text;
+    parent?.append(e);
+    return e;
+  }
+  const running = new Set();
+  function jobRow(job){
+    const row=element("li");
+    row.dataset.job=job.id;
+    const waits=job.state==="queued"&&!running.has(job.id);
+    element("p",(kinds[job.kind]||job.kind)+" · "+(running.has(job.id)&&job.state==="queued"?"starting":states[job.state]||job.state)+" · "+new Date(job.created*1000).toLocaleString(),row);
+    const buttons=element("div","",row);
+    buttons.className="connection-row";
+    const show=element("button",job.state==="queued"?"Read script":"Show output",buttons);
+    show.type="button";
+    const text=element("pre","",row);
+    text.hidden=true;
+    text.style.cssText="max-height:18em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text";
+    let run;
+    show.onclick=async()=>{
+      if(!text.hidden){text.hidden=true;return;}
+      show.disabled=true;
+      try{
+        const d=await rpc("windows_vm_result",{task:job.id});
+        text.textContent=d.state==="queued"?d.goal:[d.exit===undefined?"":"Exit code "+d.exit+(d.timed_out?" (ran out of time)":""),d.output||"No output"].filter(Boolean).join("\n\n");
+        text.hidden=false;
+        // Only offer Run after the script has been shown.
+        if(run)run.disabled=false;
+      }catch(e){feedback(e.message);}
+      finally{show.disabled=false;}
+    };
+    if(waits){
+      run=element("button","Run",buttons);
+      run.type="button";run.disabled=true;run.title="Read the script first";
+      run.onclick=async()=>{
+        run.disabled=decline.disabled=true;
+        running.add(job.id);
+        try{await rpc("windows_vm_dispatch",{task:job.id});feedback("Job started.");}
+        catch(e){running.delete(job.id);feedback(e.message);}
+        await dashboard();
+      };
+      const decline=element("button","Decline",buttons);
+      decline.type="button";
+      decline.onclick=async()=>{
+        decline.disabled=true;
+        try{await rpc("windows_vm_cancel",{task:job.id});}catch(e){feedback(e.message);}
+        await dashboard();
+      };
+    }
+    return row;
+  }
   async function dashboard(){
+    clearTimeout(timer);
     item("pause").disabled=item("refresh").disabled=true;
     try {
       const d=await rpc("windows_vm_dashboard");
       paused=d.paused;
-      const vm=d.t3;
+      const vm=d.t3, waiting=d.queue.filter(j=>j.state==="queued").length;
       item("state").textContent=[
-        paused?"New jobs paused":"Accepting jobs","T3 "+vm.state,
-        vm.cpus?vm.cpus+" vCPUs · "+(vm.memory_mib||vm.ceiling_mib)+" MiB":"",
-        d.inbox.length+" recent inbox items",d.unresolved+" unresolved usage records"
+        paused?"New jobs paused":"Accepting jobs",
+        waiting?waiting+" waiting for you":"",
+        vm.state==="running"?"Virtual machine running":"",
+        vm.cpus&&vm.state==="running"?vm.cpus+" processors, "+(vm.memory_mib||vm.ceiling_mib)+" MiB":""
       ].filter(Boolean).join(" · ");
       item("pause").textContent=paused?"Resume new jobs":"Pause new jobs";
-      item("jobs").replaceChildren(...d.queue.map(job=>{
-        const row=document.createElement("li");
-        row.textContent=(job.kind==="python"?"Mini Python":"T3 browser")+" · "+job.state+" · "+job.id.slice(0,8);
-        return row;
-      }));
+      for(const job of d.queue)if(job.state!=="queued")running.delete(job.id);
+      const key=d.queue.map(j=>j.id+j.state+running.has(j.id)).join();
+      // Keep open scripts open while nothing changed.
+      if(item("jobs").dataset.key!==key){
+        item("jobs").replaceChildren(...d.queue.map(jobRow));
+        item("jobs").dataset.key=key;
+      }
+      if(!d.queue.length&&!item("jobs").children.length)element("li","No jobs yet.",item("jobs"));
       item("pause").disabled=false;
+      if((running.size||d.queue.some(j=>j.state==="claimed"))&&settings.open&&item("details").open)timer=setTimeout(dashboard,3000);
     }catch(e){item("state").textContent=e.message;}
     finally{item("refresh").disabled=false;}
   }
   item("details").ontoggle=()=>{if(item("details").open)dashboard();};
   item("refresh").onclick=dashboard;
+  // The tray notice about a waiting job opens this list.
+  window.naviJobs=()=>{
+    if(!settings.open)document.getElementById("settings-button").click();
+    item("details").open=true;
+    item("details").scrollIntoView();
+    dashboard();
+  };
   item("pause").onclick=async()=>{
     item("pause").disabled=true;
     try{await rpc(paused?"windows_vm_resume":"windows_vm_pause");}
@@ -151,14 +205,21 @@ document.addEventListener("DOMContentLoaded", () => {
     item("gpu").value=v.gpu;
   }
   async function refresh(){
+    const parts=group.querySelectorAll("details");
     group.disabled=true;
     try {
       const d=await rpc("windows_vm_doctor");
       apply(d.settings);
+      const os=d.navi_os||{};
       item("check").textContent=[d.cpus+" logical processors",(d.available_mib/1024).toFixed(1)+" GiB available",
-        d.mini.ready?"Mini ready":"Mini unavailable",d.t3.browser_capacity?"T3 browser estimate "+d.t3.browser_capacity.cpus+" vCPUs, "+(d.t3.browser_capacity.ceiling_mib/1024)+" GiB":d.t3.browser_capacity_error||"T3 diagnostics only"].join(" · ");
+        d.mini.ready?"Navi Mini ready":"Navi Mini unavailable",
+        os.linked?(os.capacity?"Navi OS ready":os.capacity_error||"Navi OS linked"):os.error||"Navi OS not linked"].join(" · ");
       group.disabled=false;
-    } catch(e){item("check").textContent=e.message;}
+      for(const part of parts)part.hidden=false;
+    } catch(e){
+      item("check").textContent=e.message;
+      for(const part of parts)part.hidden=true;
+    }
   }
   item("save").onclick=async()=>{
     group.disabled=true;
@@ -170,45 +231,32 @@ document.addEventListener("DOMContentLoaded", () => {
     finally{group.disabled=false;}
   };
   const navios = id => group.querySelector("#navios-"+id);
-  let lastOsSettings = null;
+  let osSettings = null;
   function applyOs(eff) {
-    lastOsSettings = eff.settings;
-    const s = eff.settings;
-    navios("profile").value = s.navi_os.profile;
-    navios("power").value = s.virtual_machine.power_policy;
-    navios("bus").value = s.virtual_machine.storage_bus;
-    navios("network").value = s.security.network_policy;
-    navios("channel").value = s.updates.channel;
-    navios("maint").value = s.updates.maintenance_schedule;
-    navios("desktop").checked = !!s.navi_os.desktop_on_demand;
-    navios("clipboard").checked = !!s.security.clipboard_enabled;
-    navios("telemetry").checked = !!s.security.telemetry_enabled;
-    navios("auto-sec").checked = !!s.updates.auto_security_updates;
-    navios("auto-snap").checked = !!s.recovery.auto_recovery_snapshots;
-    navios("auto-rb").checked = !!s.recovery.auto_rollback;
-    navios("effective").textContent = "Navi OS " + eff.navi_os_version + " (T3 OS " + eff.upstream_t3os_version + ") · Profile: " + s.navi_os.profile + " · Network: " + s.security.network_policy + " · Channel: " + s.updates.channel;
-    navios("unsupported").textContent = "Unsupported on " + eff.platform + ": " + eff.unsupported_options.map(u => u.option).join(", ");
+    osSettings = eff.settings;
+    const vm = osSettings.virtual_machine;
+    navios("power").value = vm.power_policy;
+    navios("bus").value = vm.storage_bus;
+    navios("reserve").value = vm.host_reserve_mib;
+    navios("internet").checked = osSettings.security.network_policy === "internet";
+    navios("effective").textContent = "Navi OS runs in its own window or for one agent job at a time. Changes apply the next time it starts.";
   }
   async function refreshOs() {
-    try {
-      applyOs(await rpc("windows_vm_os_settings"));
-    } catch(e) { navios("effective").textContent = e.message; }
+    try { applyOs(await rpc("windows_vm_os_settings")); }
+    catch(e) { navios("effective").textContent = e.message; }
   }
   navios("details").ontoggle = () => { if (navios("details").open) refreshOs(); };
   navios("save").onclick = async () => {
+    if (!osSettings) return;
     navios("save").disabled = true;
     try {
-      const next = JSON.parse(JSON.stringify(lastOsSettings || {}));
-      next.virtual_machine = Object.assign({}, next.virtual_machine, {power_policy: navios("power").value, storage_bus: navios("bus").value});
-      next.navi_os = Object.assign({}, next.navi_os, {profile: navios("profile").value, desktop_on_demand: navios("desktop").checked});
-      next.security = Object.assign({}, next.security, {network_policy: navios("network").value, clipboard_enabled: navios("clipboard").checked, telemetry_enabled: navios("telemetry").checked});
-      next.updates = Object.assign({}, next.updates, {channel: navios("channel").value, auto_security_updates: navios("auto-sec").checked, maintenance_schedule: navios("maint").value});
-      next.recovery = Object.assign({}, next.recovery, {auto_recovery_snapshots: navios("auto-snap").checked, auto_rollback: navios("auto-rb").checked});
-      const res = await rpc("windows_vm_os_settings_save", next);
-      applyOs(res.effective);
-      navios("message").textContent = res.restart_required ? "Navi OS settings saved. Restart VM to apply: " + res.restart_required_fields.join(", ") : "Navi OS settings saved.";
+      const next = JSON.parse(JSON.stringify(osSettings));
+      Object.assign(next.virtual_machine, {power_policy: navios("power").value, storage_bus: navios("bus").value, host_reserve_mib: navios("reserve").valueAsNumber});
+      next.security.network_policy = navios("internet").checked ? "internet" : "isolated";
+      applyOs((await rpc("windows_vm_os_settings_save", next)).effective);
+      navios("message").textContent = "Navi OS settings saved.";
     } catch(e) { navios("message").textContent = e.message; }
     finally { navios("save").disabled = false; }
   };
-  new MutationObserver(()=>{if(settings.open)refresh();}).observe(settings,{attributes:true,attributeFilter:["open"]});
+  new MutationObserver(()=>{if(settings.open){refresh();if(item("details").open)dashboard();}}).observe(settings,{attributes:true,attributeFilter:["open"]});
 });

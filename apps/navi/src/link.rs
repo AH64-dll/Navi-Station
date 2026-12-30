@@ -20,7 +20,7 @@ const SUPPORTED: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11
 
 /// Tool names as Claude Code exposes them, for `--allowedTools`.
 const CLAUDE_TOOLS: &str =
-    "mcp__navi__navi_progress,mcp__navi__navi_report_progress,mcp__navi__navi_track_task";
+    "mcp__navi__navi_progress,mcp__navi__navi_report_progress,mcp__navi__navi_track_task,mcp__navi__navi_run_in_vm,mcp__navi__navi_vm_result";
 
 /// Server instructions: what the model is told when the link starts.
 pub const INSTRUCTIONS: &str = "Navi is the user's desktop station. It tracks how complete this project is, overall and per part, and shows it on screen and by voice. Keep it accurate: after finishing meaningful work, or when asked how far along the project is, call navi_progress to see what is recorded, then navi_report_progress with your honest estimate for each part you assessed and for the whole project. Use navi_track_task when you start, finish, or get blocked on a concrete task. Evidence must name what you checked (files read, tests run, behavior verified). Never inflate: untested or stubbed work is not done.";
@@ -69,6 +69,128 @@ fn number(value: &Value) -> Option<f64> {
         Value::String(text) => text.trim().trim_end_matches('%').trim().parse().ok(),
         _ => None,
     }
+}
+
+/// Navi VM is a separate component. Its tools appear only when it is installed.
+fn vm_linked() -> bool {
+    cfg!(windows)
+        && std::env::current_exe().is_ok_and(|exe| {
+            exe.with_file_name("navi-vm.exe").is_file()
+                && exe.with_file_name("t3").join("windows_queue.py").is_file()
+        })
+}
+
+/// Tools that let an agent ask for work in a virtual machine. Asking only adds
+/// the job to the queue. The user reads it and starts it in Navi.
+fn vm_tools() -> [Value; 2] {
+    [
+        json!({
+            "name": "navi_run_in_vm",
+            "title": "Request a job in the virtual machine",
+            "description": "Ask the user to run a script in an offline, disposable Linux virtual machine. Use it to try risky commands, test on Linux or run code you do not trust. `bash` runs in Navi OS, a full Linux system with common developer tools. `python` runs in Navi Mini, a small and faster system with only Python. The machine has no network and cannot see the project, so put every file the job needs in the script. The job waits until the user approves it in Navi. It can run for about two minutes. Returns a job id for navi_vm_result.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "language": {"type": "string", "enum": ["bash", "python"]},
+                    "script": {"type": "string", "description": "The complete script, up to 64 KiB."}
+                },
+                "required": ["language", "script"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        }),
+        json!({
+            "name": "navi_vm_result",
+            "title": "Read a virtual machine job",
+            "description": "Read the state of a job from navi_run_in_vm, with its exit code and output once it has run. A state of queued means the user has not approved it yet. Do other work or tell the user it is waiting instead of checking repeatedly.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"job": {"type": "string", "description": "The job id."}},
+                "required": ["job"],
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }),
+    ]
+}
+
+/// Run the VM companion and read its JSON reply.
+fn companion(args: &[&str], input: &[u8]) -> Result<Value> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command = std::process::Command::new(exe.with_file_name("navi-vm.exe"));
+    command
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command.spawn().map_err(|e| format!("Navi VM did not start: {e}"))?;
+    let sent = child.stdin.take().unwrap().write_all(input);
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let text = String::from_utf8_lossy(&out.stderr);
+        let reason = text.lines().find(|line| !line.trim().is_empty());
+        return Err(format!("Navi VM: {}", reason.unwrap_or("the request failed")));
+    }
+    sent.map_err(|e| e.to_string())?;
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("Navi VM sent an invalid reply: {e}"))
+}
+
+fn call_vm(
+    name: &str,
+    arguments: &Value,
+    scope: Option<&str>,
+    run: impl Fn(&[&str], &[u8]) -> Result<Value>,
+) -> Result<String> {
+    if name == "navi_run_in_vm" {
+        let kind = match arguments["language"].as_str() {
+            Some("bash") => "shell",
+            Some("python") => "python",
+            _ => return Err("language must be bash or python".into()),
+        };
+        let script = arguments["script"].as_str().unwrap_or_default();
+        if script.trim().is_empty() || script.len() > 65536 || script.contains('\0') {
+            return Err("script must be text of at most 64 KiB".into());
+        }
+        let mut args = vec!["enqueue", "--kind", kind];
+        if let Some(project) = scope {
+            args.extend(["--project-id", project]);
+        }
+        let job = run(&args, script.as_bytes())?;
+        let id = job["id"].as_str().ok_or("Navi VM returned no job id")?;
+        return Ok(format!(
+            "Job {id} is waiting for the user. Ask them to review it in Navi under Settings, Virtual machine, Jobs. Then call navi_vm_result with this id."
+        ));
+    }
+    let id = arguments["job"].as_str().unwrap_or_default();
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err("job must be the id returned by navi_run_in_vm".into());
+    }
+    let job = run(&["result", "--task", id], b"")?;
+    // One project's agent must not read another project's work.
+    if scope.is_some_and(|project| job["project_id"] != project) {
+        return Err("That job does not belong to this project".into());
+    }
+    let state = job["state"].as_str().unwrap_or("unknown");
+    let mut text = match state {
+        "queued" => "Waiting for the user to approve it in Navi.".to_string(),
+        "claimed" => "Running now.".to_string(),
+        "cancelled" => "The user declined this job. Do not submit it again unless they ask.".to_string(),
+        "completed" => "Finished.".to_string(),
+        "review" => "Did not finish successfully.".to_string(),
+        other => format!("State: {other}."),
+    };
+    if job["timed_out"] == true {
+        text.push_str(" It ran out of time.");
+    }
+    if let Some(exit) = job["exit"].as_i64() {
+        text.push_str(&format!(" Exit code {exit}."));
+    }
+    if let Some(output) = job["output"].as_str() {
+        text.push_str(&format!("\n\nOutput:\n{output}"));
+    }
+    Ok(text)
 }
 
 fn tools(scoped: bool) -> Value {
@@ -128,6 +250,9 @@ fn tools(scoped: bool) -> Value {
                 .remove("project");
         }
     }
+    if vm_linked() {
+        list.as_array_mut().unwrap().extend(vm_tools());
+    }
     list
 }
 
@@ -158,6 +283,8 @@ fn call_tool(
             Some("navi_progress") => &[],
             Some("navi_report_progress") => &["part", "percent", "evidence", "confidence"],
             Some("navi_track_task") => &["task", "state", "part", "evidence", "percent"],
+            Some("navi_run_in_vm") => &["language", "script"],
+            Some("navi_vm_result") => &["job"],
             _ => return tool_error("Unknown scoped progress tool"),
         };
         if (params.get("arguments").is_some() && !arguments.is_object())
@@ -168,7 +295,7 @@ fn call_tool(
             return tool_error("Argument outside this project-scoped progress tool");
         }
         let name = params["name"].as_str().unwrap_or_default();
-        if name != "navi_progress" {
+        if matches!(name, "navi_report_progress" | "navi_track_task") {
             let nonempty_text = |field: &str| arguments[field].as_str()
                 .is_some_and(|value| !value.trim().is_empty());
             let bounded_number = |field: &str, max: f64| arguments[field].as_f64()
@@ -235,6 +362,13 @@ fn call_tool(
                 request["percent"] = json!(percent);
             }
             station("progress_report", request).map(|result| report_text(&result))
+        }
+        name @ ("navi_run_in_vm" | "navi_vm_result") => {
+            if vm_linked() {
+                call_vm(name, arguments, scope, companion)
+            } else {
+                Err("Navi VM is not installed. The user can add it with Navi Setup.".into())
+            }
         }
         other => Err(format!("Unknown tool {other}")),
     };
@@ -787,6 +921,39 @@ fn shell_word(text: &str) -> String {
 #[cfg(test)]
 mod agent_link_tests {
     use super::*;
+    #[test]
+    fn vm_jobs_stay_in_their_project_and_wait_for_the_user() {
+        let id = "a".repeat(32);
+        let calls = std::cell::RefCell::new(Vec::new());
+        let queue = |args: &[&str], input: &[u8]| {
+            calls.borrow_mut().push((args.join(" "), input.to_vec()));
+            Ok(json!({"id": id}))
+        };
+        let job = json!({"language":"bash","script":"uname -a"});
+        let text = call_vm("navi_run_in_vm", &job, Some("prj-12345678"), queue).unwrap();
+        assert!(text.contains(&id) && text.contains("waiting for the user"));
+        assert_eq!(
+            calls.borrow()[0],
+            ("enqueue --kind shell --project-id prj-12345678".to_string(), b"uname -a".to_vec())
+        );
+        for bad in [
+            json!({"language":"bash","script":" "}),
+            json!({"language":"cmd","script":"dir"}),
+            json!({"language":"bash","script":"x".repeat(65537)}),
+        ] {
+            assert!(call_vm("navi_run_in_vm", &bad, None, |_, _| panic!("must not run")).is_err());
+        }
+        let done = |_: &[&str], _: &[u8]| {
+            Ok(json!({"state":"review","exit":3,"output":"boom","project_id":"prj-12345678"}))
+        };
+        let ask = json!({"job": id});
+        let text = call_vm("navi_vm_result", &ask, Some("prj-12345678"), done).unwrap();
+        assert!(text.contains("Exit code 3") && text.ends_with("boom"));
+        assert!(call_vm("navi_vm_result", &ask, Some("prj-87654321"), done).is_err());
+        let path = json!({"job":"../../settings"});
+        assert!(call_vm("navi_vm_result", &path, None, |_, _| panic!("must not run")).is_err());
+    }
+
     #[test]
     fn rejects_project_switches_and_commands() {
         for args in [

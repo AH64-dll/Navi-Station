@@ -41,9 +41,9 @@ def enqueue(root, kind, goal, project=None):
     if kind == "fixture":
         goal = FIXTURE
     if (
-        kind not in ("fixture", "text", "python")
+        kind not in ("fixture", "text", "python", "shell")
         or not goal.strip()
-        or len(goal.encode()) > (65536 if kind == "python" else 4096)
+        or len(goal.encode()) > (65536 if kind in ("python", "shell") else 4096)
     ):
         raise ValueError("Invalid task type or size")
     tid = uuid.uuid4().hex
@@ -127,7 +127,7 @@ def claim(root, tid, generation, software=False):
         if not row:
             raise ValueError("Task is not queued")
         if (row["kind"] == "python") != software:
-            raise ValueError("Use mini for Python jobs and dispatch for T3 jobs")
+            raise ValueError("Use Mini for Python jobs and Navi OS for shell and browser jobs")
         if db.execute(
             "SELECT 1 FROM assignments WHERE generation=?", (generation,)
         ).fetchone():

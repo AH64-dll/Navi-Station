@@ -81,7 +81,7 @@ pub fn vm(args: &[String]) -> crate::Result<()> {
     #[cfg(windows)]
     {
         let op = args.first().map(String::as_str).unwrap_or("doctor");
-        if !matches!(op,"doctor"|"settings"|"os-settings"|"mini"|"stop-mini"|"pause"|"resume"|"devices"|"local"|"console"|"fixture"|"status"|"stop"|"list"|"telemetry"|"queue"|"enqueue"|"batch"|"dispatch"|"cancel"|"event"|"events"|"inbox"|"budget"|"usage"|"reconcile"|"sync"|"sync-pending"|"dashboard") {
+        if !matches!(op,"doctor"|"settings"|"os-settings"|"mini"|"stop-mini"|"pause"|"resume"|"devices"|"local"|"console"|"fixture"|"status"|"stop"|"list"|"telemetry"|"queue"|"result"|"enqueue"|"batch"|"dispatch"|"cancel"|"event"|"events"|"inbox"|"budget"|"usage"|"reconcile"|"sync"|"sync-pending"|"dashboard") {
             return Err("Unsupported Windows VM operation. T3 OS is not ready. No fallback was attempted.".into());
         }
         if op == "mini" && !args.iter().any(|v| v=="--confirm") {

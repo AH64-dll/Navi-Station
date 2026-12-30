@@ -3,18 +3,25 @@ import tempfile,os,subprocess
 pkg=Path(os.environ["NAVI_TEST_PACKAGE"]).resolve()
 home=Path(tempfile.mkdtemp(prefix="navi-host-test-")).resolve()
 home.mkdir(exist_ok=True)
-env=dict(os.environ,NAVI_HOST_TEST="1",NAVI_VM_ROOT=str(home/"vm"),NAVI_WINDOWS_HOME=str(home),NAVI_APP_DIR=str(pkg/"app"),NAVI_RUNTIME_DIR=str(home/"runtime"),NAVI_DATA_DIR=str(home/"data"))
+(home/"local").mkdir()
+env=dict(os.environ,NAVI_HOST_TEST="1",LOCALAPPDATA=str(home/"local"),NAVI_VM_ROOT=str(home/"vm"),NAVI_WINDOWS_HOME=str(home),NAVI_APP_DIR=str(pkg/"app"),NAVI_RUNTIME_DIR=str(home/"runtime"),NAVI_DATA_DIR=str(home/"data"))
+import json,re
+# An agent's request waits in the Jobs list until someone reads it and chooses Run.
+job=re.search(r"[0-9a-f]{32}",subprocess.run([pkg/"navid.exe","vm","enqueue","--kind","python"],input=b"print('ran after approval')",env=env,check=True,capture_output=True).stdout.decode()).group()
+env["NAVI_TEST_JOB"]=job
 p=subprocess.Popen([pkg/"navid.exe","serve"],cwd=pkg,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
 try:
-    r=subprocess.run([pkg/"Navi.exe"],env=env,cwd=pkg,timeout=38)
+    r=subprocess.run([pkg/"Navi.exe"],env=env,cwd=pkg,timeout=90)
     print("host",r.returncode)
     for name in ["check.json"]+([] if not r.returncode else ["host-error.log"]):
         if (home/name).exists(): print((home/name).read_text()[:450])
     assert r.returncode==0
-    import json
     stored=json.loads(subprocess.check_output([pkg/"navid.exe","vm","settings"],env=env))
     assert stored==dict(dynamic=False,max_gib=4,max_cpus=7,gpu="AMD"),stored
     print("WebView2 settings confirmed by CLI",stored)
+    ran=json.loads(subprocess.check_output([pkg/"navid.exe","vm","result","--task",job],env=env))
+    assert ran["state"]=="completed" and "ran after approval" in ran["output"],ran
+    print("Job was read, approved and run from the Jobs list")
     reply=json.loads(subprocess.check_output([pkg/"navid.exe","rpc",json.dumps({"op":"status","params":{"sections":["settings"]}})],env=env,timeout=8))
     links={p["id"]:p.get("link") for p in reply["result"]["settings"]["profiles"]}
     assert links["codex"] is True and links["claude"] is False and links["opencode"] is True,links

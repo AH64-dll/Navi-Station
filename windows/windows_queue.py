@@ -85,10 +85,11 @@ def recover(task, generation):
     locks = {
         "python": ("mini-1.lock", "mini-2.lock"),
         "fixture": ("browser.lock",),
+        "shell": ("browser.lock",),
         "text": ("local-claim.lock", "mini-gpu.lock"),
     }
     with idle_locks(*locks[row["kind"]]):
-        if row["kind"] == "fixture":
+        if row["kind"] in ("fixture", "shell"):
             retire_seed(generation)
         with assignments.store(root) as db:
             changed = db.execute(
@@ -160,6 +161,16 @@ def local_task(row, model):
     return result
 
 
+def free_slot():
+    for slot in (1, 2):
+        try:
+            with idle_locks(f"mini-{slot}.lock"):
+                return slot
+        except (OSError, RuntimeError):
+            continue
+    raise RuntimeError("Both Navi Mini machines are busy. Try again when a job finishes.")
+
+
 def dispatch(opts):
     if os.path.lexists(root / ".paused"):
         raise RuntimeError("Local work paused")
@@ -173,16 +184,34 @@ def dispatch(opts):
             return local_task(row, opts.model)
     if opts.model:
         raise ValueError("Only text tasks accept a model")
-    if row["kind"] == "fixture":
+    if row["kind"] in ("fixture", "shell"):
         if opts.slot:
-            raise ValueError("T3 tasks cannot use Mini slots")
+            raise ValueError("Navi OS jobs cannot use Mini slots")
         return t3.run_fixture(opts, opts.task)
-    if row["kind"] != "python" or not opts.slot or opts.graphics or opts.diagnostic:
-        raise ValueError(
-            "Only reviewed Python tasks can target Mini. Choose --slot 1 or 2"
-        )
-    cmd = [runner, "mini", "--confirm", "--slot", str(opts.slot), "--task", opts.task]
+    if row["kind"] != "python" or opts.graphics or opts.diagnostic:
+        raise ValueError("Only reviewed Python tasks can target Mini")
+    cmd = [runner, "mini", "--confirm", "--slot", str(opts.slot or free_slot()), "--task", opts.task]
     return run_child(cmd)
+
+
+def outcome(task):
+    """What happened to one job, including its output. Used by linked agents."""
+    row = assignments.recent(root, 1, task)
+    result = {k: row[k] for k in ("id", "kind", "state", "created", "updated")}
+    result["project_id"] = row["project"]
+    if row["state"] == "queued":
+        result["goal"] = row["goal"]
+        return result
+    generation = row["generation"]
+    if not generation or uuid.UUID(hex=generation).hex != generation:
+        return result
+    for folder in ("browser-results", "mini-jobs"):
+        path = root / folder / generation / f"{row['id']}.json"
+        if path.resolve() == path and path.is_file() and path.stat().st_size <= 1024**2:
+            data = json.loads(path.read_bytes())
+            result.update({k: data[k] for k in ("exit", "timed_out", "output", "elapsed_ms") if k in data})
+            break
+    return result
 
 
 def batch(opts, tasks):
@@ -190,14 +219,14 @@ def batch(opts, tasks):
     for task in tasks:
         row = assignments.recent(root, 1, task)
         kind = row["kind"]
-        if row["state"] != "queued" or kind not in ("fixture", "python", "text"):
+        if row["state"] != "queued" or kind not in ("fixture", "python", "text", "shell"):
             raise ValueError("Every selected task must be queued and supported")
         if kind == "text":
             validate_text(row, opts.model)
         jobs.append((task, kind))
     kinds = {kind for _, kind in jobs}
     if ((opts.slot and "python" not in kinds) or (opts.model and "text" not in kinds)
-            or ((opts.graphics or opts.diagnostic) and "fixture" not in kinds)):
+            or (opts.graphics and "fixture" not in kinds) or (opts.diagnostic and not kinds & {"fixture", "shell"})):
         raise ValueError("Runtime option does not match any selected task")
     receipts = []
     for task, kind in jobs:
@@ -208,7 +237,9 @@ def batch(opts, tasks):
         selected.slot = (opts.slot or 1) if kind == "python" else None
         selected.model = opts.model if kind == "text" else None
         if kind != "fixture":
-            selected.graphics = selected.diagnostic = False
+            selected.graphics = False
+        if kind not in ("fixture", "shell"):
+            selected.diagnostic = False
         result = dispatch(selected)
         assignment = result.get("assignment", {})
         state = assignment.get("state", "review")
@@ -225,6 +256,7 @@ def main():
         "command",
         choices=[
             "queue",
+            "result",
             "enqueue",
             "dispatch",
             "batch",
@@ -244,7 +276,7 @@ def main():
     parser.add_argument("--recover-generation")
     parser.add_argument("--model", type=Path)
     parser.add_argument("--confirm", action="store_true")
-    parser.add_argument("--kind", choices=["python", "fixture", "text"])
+    parser.add_argument("--kind", choices=["python", "fixture", "text", "shell"])
     parser.add_argument("--project-id")
     parser.add_argument("--count", type=int, default=25)
     parser.add_argument("--daily-limit", type=int, choices=range(21))
@@ -274,7 +306,7 @@ def main():
             parser.error("Recovery requires queue --task ID --recover-generation ID --confirm")
         if uuid.UUID(hex=opts.recover_generation).hex != opts.recover_generation:
             parser.error("Invalid recovery generation")
-    if cmd in ("dispatch", "cancel", "sync") and not opts.task:
+    if cmd in ("dispatch", "cancel", "sync", "result") and not opts.task:
         parser.error("Choose --task ID")
     if cmd in ("batch", "dispatch", "cancel") and not opts.confirm:
         parser.error("Review the task and pass --confirm")
@@ -288,6 +320,8 @@ def main():
         if opts.recover_generation:
             return recover(opts.task, opts.recover_generation)
         return assignments.recent(root, opts.count, opts.task)
+    if cmd == "result":
+        return outcome(opts.task)
     if cmd == "cancel":
         return assignments.finish(root, opts.task, "cancelled")
     if cmd == "sync":
@@ -307,6 +341,7 @@ def main():
         if cmd == "dashboard":
             report.update(
                 t3=t3.current(),
+                navi_os=t3.os_image.status(root),
                 queue=assignments.recent(root, opts.count),
                 inbox=activity.inbox(root, opts.count),
                 settings=t3.tuning.load(root),

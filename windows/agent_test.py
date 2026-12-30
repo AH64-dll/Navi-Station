@@ -36,16 +36,29 @@ def mcp(pid, other):
         call(5, "navi_report_progress", percent=37, evidence="Scoped integration test"),
         call(6, "navi_track_task", task="Unwanted task", state="done", evidence="Test", project_id=other),
         call(7, "navi_progress", project=other),
-        call(8, "navi_report_progress", percent=101, evidence="Invalid")]
+        call(8, "navi_report_progress", percent=101, evidence="Invalid"),
+        call(9, "navi_run_in_vm", language="cmd", script="dir"),
+        call(10, "navi_run_in_vm", language="bash", script="uname -a")]
     data = "".join(json.dumps(dict(q, jsonrpc="2.0"))+"\n" for q in requests)
     out = subprocess.run([exe, "mcp", "--project-id", pid], input=data.encode(), capture_output=True,
                          env=dict(env, NAVI_PROJECT_ID=other), check=True, timeout=20)
     replies = {r["id"]:r for r in map(json.loads,out.stdout.splitlines())}
-    assert set(replies) == set(range(1,9)), str(replies)[:300]
+    assert set(replies) == set(range(1,11)), str(replies)[:300]
     assert {t["name"] for t in replies[2]["result"]["tools"]} == {
-        "navi_progress", "navi_track_task", "navi_report_progress"}
-    for i in range(3,9):
-        assert replies[i]["result"]["isError"] == (i >= 6), str(replies[i])[:300]
+        "navi_progress", "navi_track_task", "navi_report_progress", "navi_run_in_vm", "navi_vm_result"}
+    for i in range(3,11):
+        assert replies[i]["result"]["isError"] == (6 <= i <= 9), str(replies[i])[:300]
+    # Asking for a job only queues it, and only the same project can read it back.
+    job = re.search(r"[0-9a-f]{32}", replies[10]["result"]["content"][0]["text"]).group()
+    def result(project):
+        lines = "".join(json.dumps(dict(q, jsonrpc="2.0"))+"\n" for q in
+                        [requests[0], requests[1], call(2, "navi_vm_result", job=job)])
+        raw = subprocess.run([exe, "mcp", "--project-id", project], input=lines.encode(), capture_output=True,
+                             env=env, check=True, timeout=20).stdout
+        return next(r for r in map(json.loads, raw.splitlines()) if r["id"] == 2)["result"]
+    own, foreign = result(pid), result(other)
+    assert not own["isError"] and "Waiting for the user" in own["content"][0]["text"], own
+    assert foreign["isError"] and "uname" not in str(foreign), foreign
     db = sqlite3.connect(home/"data/station.sqlite3")
     try:
         assert db.execute("SELECT project_id,title FROM tasks").fetchall() == [(pid,"Fixture scoped task")]
@@ -72,7 +85,7 @@ def launch_version(name, folder):
 
 with tempfile.TemporaryDirectory(prefix="Navi agent ") as tmp:
     home = Path(tmp).resolve()
-    env = dict(os.environ, NAVI_APP_DIR=str(pkg/"app"), NAVI_WINDOWS_HOME=str(home),
+    env = dict(os.environ, NAVI_APP_DIR=str(pkg/"app"), NAVI_WINDOWS_HOME=str(home), NAVI_VM_ROOT=str(home/"vm"),
                NAVI_DATA_DIR=str(home/"data"), NAVI_RUNTIME_DIR=str(home/"runtime"),
                USERPROFILE=str(home), HOME=str(home), APPDATA=str(home/"Roaming"),
                LOCALAPPDATA=str(home/"Local"), XDG_CONFIG_HOME=str(home/"config"),

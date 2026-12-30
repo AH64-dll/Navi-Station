@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 DEFAULTS = dict(dynamic=True, max_gib=0, max_cpus=0, gpu="Auto")
-GPUS = ("Auto", "NVIDIA", "AMD")
+GPUS = ("Auto", "NVIDIA", "AMD", "Intel")
 
 
 def validate(values):
@@ -65,13 +65,45 @@ def plan(settings, available_mib, capacity, cpus=None, extra=None):
     return cpus, extra * 1024
 
 
+def windows_total():
+    import ctypes
+    data = (ctypes.c_ulonglong * 8)()
+    data[0] = ctypes.sizeof(data)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(data)):
+        raise ctypes.WinError()
+    return data[1] // 1048576
+
+
+def growth(managed, drive_free_mib):
+    """Page file growth to rely on. Windows adds it by itself, but never fill the drive."""
+    return min(4096, max(0, drive_free_mib - 12288)) if managed else 0
+
+
+def self_sized(files):
+    """Windows records a page file that it sizes itself as "?:" or with sizes of 0 0."""
+    lines = [files] if isinstance(files, str) else files
+    return any(line.startswith("?:") or line.endswith(" 0 0") for line in lines)
+
+
+def page_file_growth():
+    import shutil
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management") as key:
+            files = winreg.QueryValueEx(key, "PagingFiles")[0]
+        return growth(self_sized(files), shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\").free // 1048576)
+    except OSError:
+        return 0
+
+
 def windows_memory():
     import ctypes
     data = (ctypes.c_ulonglong * 8)()
     data[0] = ctypes.sizeof(data)
     if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(data)):
         raise ctypes.WinError()
-    return data[2] // 1048576, data[4] // 1048576
+    return data[2] // 1048576, data[4] // 1048576 + page_file_growth()
 
 
 def browser_plan(settings, free, commit, capacity):
@@ -91,21 +123,66 @@ def browser_plan(settings, free, commit, capacity):
 
 
 def browser_target(actual, ceiling, free):
-    if free < 4096:
-        return max(4096, actual - 512)
-    if free > 5120:
+    return balance(actual, ceiling, free, 4096, 4096)
+
+
+def balance(actual, ceiling, free, floor, reserve):
+    """Next guest memory target. The gap between the limits prevents flapping."""
+    if free < reserve:
+        return max(floor, actual - 512)
+    if free > reserve + 1024:
         return min(ceiling, actual + 256)
     return actual
 
 
+OS_FLOOR = 1536  # Navi OS boots and runs browser jobs in 1280 MiB.
+OS_FIXED = 4096
+OVERHEAD = 512
+
+
+def host_reserve(total_mib):
+    """Memory always left to Windows: an eighth of the PC, from 2 to 4 GiB."""
+    return min(4096, max(2048, total_mib // 8))
+
+
+def os_plan(settings, free, commit, total, capacity, reserve=0, policy="balanced"):
+    """Size a Navi OS guest from what this PC has free now.
+
+    Returns vCPUs, guest MiB and the host reserve. A dynamic guest may use at most
+    half of the PC's memory, because Windows cannot take back pages the guest used.
+    """
+    validate(settings)
+    if policy not in ("balanced", "performance", "efficiency"):
+        raise ValueError("Unknown power policy")
+    if capacity < 1:
+        raise RuntimeError("No logical processors available")
+    # Leave processors for Windows unless the owner chose performance or a number.
+    share = {"performance": capacity, "balanced": max(2, capacity * 2 // 3),
+             "efficiency": max(1, capacity // 3)}[policy]
+    cpus = min(capacity, settings["max_cpus"] or share, 128)
+    reserve = reserve or host_reserve(total)
+    safe = (min(free, commit) - reserve - OVERHEAD) // 256 * 256
+    if settings["dynamic"]:
+        ram = min(safe, settings["max_gib"] * 1024 or max(OS_FIXED, total // 512 * 256))
+    else:
+        ram = (settings["max_gib"] * 1024) or OS_FIXED
+    if ram < OS_FLOOR or ram > safe:
+        need = max(OS_FLOOR, ram) + reserve + OVERHEAD
+        # Windows can run out of memory to promise while some of it still looks free.
+        left = (f"{max(0, free) / 1024:.1f} GB is free" if free <= commit
+                else f"Windows can only give out {max(0, commit) / 1024:.1f} GB more")
+        raise RuntimeError(f"Navi OS needs {need / 1024:.1f} GB of free memory and {left}. Close some apps and try again.")
+    return cpus, ram, reserve
+
+
 def choose_gpu(output, size_mib, preference):
     devices = re.findall(
-        r"^\s*(Vulkan\d+):\s*(NVIDIA|AMD|Radeon)\b.*?\(\d+ MiB, (\d+) MiB free\)",
+        r"^\s*(Vulkan\d+):\s*(NVIDIA|AMD|Radeon|Intel)\b.*?\(\d+ MiB, (\d+) MiB free\)",
         output, re.M | re.I,
     )
     choices = []
     for name, label, free in devices:
-        vendor = "NVIDIA" if label.upper() == "NVIDIA" else "AMD"
+        vendor = {"NVIDIA": "NVIDIA", "INTEL": "Intel"}.get(label.upper(), "AMD")
         if preference in ("Auto", vendor) and int(free) >= size_mib + 1024:
             choices.append((vendor == "NVIDIA", int(free), name))
     return max(choices)[2] if choices else None

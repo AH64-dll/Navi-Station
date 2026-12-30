@@ -32,12 +32,12 @@ impl Job {
         );
         ensure!(self.generation == generation, "generation mismatch");
         ensure!(
-            matches!(self.kind.as_str(), "fixture" | "text" | "python"),
+            matches!(self.kind.as_str(), "fixture" | "text" | "python" | "shell"),
             "invalid kind"
         );
         ensure!(
             !self.goal.trim().is_empty()
-                && self.goal.len() <= if self.kind == "python" { 65536 } else { 4096 },
+                && self.goal.len() <= if matches!(self.kind.as_str(), "python" | "shell") { 65536 } else { 4096 },
             "invalid goal length"
         );
         ensure!(self.deadline > now, "deadline must be in the future");
@@ -101,6 +101,11 @@ mod tests {
         let mut j = job();
         j.kind = "other".into();
         assert!(j.validate(GEN, 900).is_err());
+        let mut j = job();
+        j.goal = "x".repeat(5000);
+        assert!(j.validate(GEN, 900).is_err());
+        j.kind = "shell".into();
+        assert!(j.validate(GEN, 900).is_ok());
         let mut j = job();
         j.goal = String::new();
         assert!(j.validate(GEN, 900).is_err());

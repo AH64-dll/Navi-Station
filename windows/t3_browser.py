@@ -20,6 +20,7 @@ import tempfile
 sys.path.insert(0, str(here))
 import bootstrap
 import certificates
+import os_image
 import tuning
 
 os.environ["PATH"] = r"C:\Program Files\Git\usr\bin;" + os.environ["PATH"]
@@ -127,7 +128,7 @@ def load_os_config():
         return navi_os_settings.load_os_settings(root)
     except Exception:
         return {
-            "virtual_machine": {"storage_bus": "ide", "power_policy": "balanced"},
+            "virtual_machine": {"storage_bus": "auto", "power_policy": "balanced"},
             "navi_os": {"profile": "worker", "desktop_on_demand": False},
             "security": {
                 "network_policy": "isolated",
@@ -137,8 +138,11 @@ def load_os_config():
         }
 
 
-def resolve_storage_bus(requested=None):
-    bus = requested or load_os_config().get("virtual_machine", {}).get("storage_bus", "ide")
+def resolve_storage_bus(requested=None, acer=True):
+    bus = requested or load_os_config().get("virtual_machine", {}).get("storage_bus", "auto")
+    if bus == "auto":
+        # Only Navi OS images are known to include the VirtIO boot driver.
+        bus = "ide" if acer else "virtio-scsi"
     if bus not in ("ide", "virtio-blk", "virtio-scsi"):
         raise ValueError(f"Unsupported storage bus: {bus}")
     return bus
@@ -183,7 +187,7 @@ def prepare(gen, folder, os_seed=None):
     return session / "guest.iso"
 
 
-def worker(gen, folder, proc, graphics, task, attach):
+def worker(gen, folder, proc, graphics, task, attach, kind="fixture", goal=None):
     session = folder / "session"
     path = r"\\.\pipe\navi-t3-" + gen
     for _ in range(300):
@@ -195,10 +199,12 @@ def worker(gen, folder, proc, graphics, task, attach):
     else:
         raise TimeoutError("no guest pipe")
     job = {
-        "kind": "fixture",
+        "kind": kind,
         "generation": gen,
         "id": task or "offline-browser",
-        "goal": "Navi graphics check"
+        "goal": goal
+        if kind == "shell"
+        else "Navi graphics check"
         if graphics
         else "Render the existing offline browser fixture",
         "deadline": int(time.time()) + 210,
@@ -224,16 +230,12 @@ def worker(gen, folder, proc, graphics, task, attach):
 def check_base(graphics, console=False):
     if not console and not (here / "navi-vm-linux").is_file():
         raise RuntimeError("Missing optional T3 guest worker. Install the T3 package to run fixtures.")
-    # Support clean standalone Navi OS 0.1.0+ virtual disks without requiring the Acer SSD.
-    standalone = os.environ.get("NAVI_OS_BASE")
-    if standalone:
-        base_path = Path(standalone).resolve(strict=True)
-        if not base_path.is_file() or base_path.suffix.lower() != ".qcow2":
-            raise RuntimeError("NAVI_OS_BASE must point to an existing QCOW2 image")
-        return base_path
-    local_navi_os = root / "navi-os-base.qcow2"
-    if local_navi_os.is_file():
-        return local_navi_os.resolve(strict=True)
+    # A linked Navi OS image needs neither the Acer SSD nor WSL.
+    image = os_image.find(root)
+    if image:
+        return image
+    if not layer.is_file():
+        raise RuntimeError("Navi OS is not linked. Open Navi Setup and choose Navi OS.")
     selected = layer.with_name("acer-render-v2.qcow2") if graphics else layer
     expected = (
         "4d92420e704b423cb42acb016e6eca8038bb1c7575925766364cbb8a6599931a"
@@ -262,7 +264,7 @@ def gpu_preference(vendor):
         yield
         return
     path = str((q / "qemu-system-x86_64.exe").resolve(strict=True))
-    hint = {"NVIDIA": "GpuPreference=2;", "AMD": "GpuPreference=1;"}[vendor]
+    hint = {"NVIDIA": "GpuPreference=2;", "AMD": "GpuPreference=1;", "Intel": "GpuPreference=1;"}[vendor]
     with winreg.CreateKey(
         winreg.HKEY_CURRENT_USER, r"Software\Microsoft\DirectX\UserGpuPreferences"
     ) as key:
@@ -321,15 +323,23 @@ def lifetime():
         kernel.CloseHandle(job)
 
 
-def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None):
+def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None, kind="fixture", goal=None):
     selected = check_base(graphics, console)
     standalone_base = not is_acer_backed(selected)
     os_cfg = load_os_config()
-    bus = resolve_storage_bus(storage_bus)
+    bus = resolve_storage_bus(storage_bus, acer=not standalone_base)
+    vm_cfg = os_cfg.get("virtual_machine", {})
+    power = vm_cfg.get("power_policy", "balanced")
+    label = "Navi OS" if standalone_base else "Navi T3 OS"
+    # Only an open window can use the internet. Agent jobs always stay offline.
+    online = console and standalone_base and os_cfg.get("security", {}).get("network_policy") == "internet"
     profile = os_cfg.get("navi_os", {}).get("profile", "worker")
     if console and (task or graphics or probe):
         raise ValueError("The T3 console cannot accept worker jobs or graphics probes")
     budget = (128 if diagnostic and not persistent else 768) * 1024**2
+    if standalone_base and not diagnostic:
+        # Room for real work, such as installing tools, while keeping half the free space.
+        budget = max(budget, min((16 if persistent else 4) * 1024**3, shutil.disk_usage(root).free // 2))
     if shutil.disk_usage(root).free < 1024**3 + budget + 128 * 1024**2:
         raise RuntimeError("Not enough scratch space to keep 1 GiB free")
     if not console:
@@ -347,13 +357,17 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         prepare(gen, folder, os_seed=seed_meta)
     prefs = tuning.load(root)
     count = os.cpu_count() or 1
+    reserve = tuning.host_reserve(tuning.windows_total()) if standalone_base else 4096
     if diagnostic:
         cpus = min(4, count, prefs["max_cpus"] or count)
         ram = 1280
+    elif standalone_base:
+        cpus, ram, reserve = tuning.os_plan(prefs, *tuning.windows_memory(), tuning.windows_total(),
+                                            count, vm_cfg.get("host_reserve_mib", 0), power)
     else:
         cpus, ram = tuning.browser_plan(prefs, *tuning.windows_memory(), count)
-    if available() < 4096 + ram:
-        raise RuntimeError(f"Need {4096 + ram} MiB free including host reserve")
+    if available() < reserve + ram:
+        raise RuntimeError(f"Need {reserve + ram} MiB free including host reserve")
     if os.path.lexists(root / ".paused"):
         raise RuntimeError("Local work paused")
     stop = root / ("stop-" + gen)
@@ -389,7 +403,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         "-machine",
         "q35,accel=" + accel,
         "-smp",
-        str(cpus),
+        f"{cpus},sockets=1,cores={cpus},threads=1",
         "-m",
         str(ram),
         "-nodefaults",
@@ -399,7 +413,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         "-device",
         "virtio-vga-gl" if graphics else "VGA",
         "-nic",
-        "none",
+        "user,model=virtio-net-pci" if online else "none",
         "-monitor",
         "none",
         "-qmp",
@@ -415,10 +429,13 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
     if console:
         if persistent:
             args += ["-no-shutdown", "-no-reboot"]
-        title = "Navi T3 OS - offline " + ("persistent" if persistent else "temporary") + " console"
+        title = (f"{label} - {'internet on' if online else 'offline'} - "
+                 f"{'changes are kept after shutdown' if persistent else 'changes are discarded'}")
         args += ["-name", title, "-audiodev", "none,id=silent"]
     else:
+        # Navi OS skips its desktop when it sees this credential.
         args += [
+            "-smbios", "type=11,value=io.systemd.credential:navi.job=1",
             "-device", "virtio-serial-pci",
             "-chardev", "pipe,id=transport,path=navi-t3-" + gen,
             "-device", "virtserialport,chardev=transport,name=org.navi.worker",
@@ -430,7 +447,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         "-device", "virtio-rng-pci,rng=rng0",
     ]
     if prefs["dynamic"] or probe:
-        args += ["-device", "virtio-balloon-pci,id=balloon0"]
+        args += ["-device", "virtio-balloon-pci,id=balloon0,deflate-on-oom=on"]
     if not console:
         args += [
             "-drive",
@@ -449,7 +466,9 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             stderr=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            # Background jobs should not slow down the apps in front of them.
+            creationflags=subprocess.CREATE_NO_WINDOW
+            | (0 if console or power == "performance" else subprocess.BELOW_NORMAL_PRIORITY_CLASS),
         )
         copier = threading.Thread(target=keep_log, args=(proc.stderr, log), daemon=True)
         copier.start()
@@ -480,7 +499,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             ):
                 raise RuntimeError("Unexpected monitor owner")
             if not console:
-                client = worker(gen, folder, proc, graphics, task, attach)
+                client = worker(gen, folder, proc, graphics, task, attach, kind, goal)
 
             guest_shutdown = False
             powerdown = None
@@ -523,7 +542,8 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 raise RuntimeError("Windows reported a stopped VM")
             live = {
                 "state": "running",
-                "mode": "console" if console else "fixture",
+                "mode": "console" if console else kind,
+                "navi_os": standalone_base,
                 "persistent": persistent,
                 "generation": gen,
                 "cpus": cpus,
@@ -534,7 +554,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 "standalone_base": standalone_base,
                 "graphics": graphics,
                 "diagnostic": diagnostic,
-                "network": False,
+                "network": online,
                 "dynamic": prefs["dynamic"] and not diagnostic,
             }
             publish(root / "active.json", live)
@@ -631,8 +651,9 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                         elapsed_seconds=round(last - start, 1),
                     )
                     publish(root / "active.json", live)
-                    if live["dynamic"] and 4096 <= actual <= ram:
-                        target = tuning.browser_target(actual, ram, free)
+                    floor = tuning.OS_FLOOR if standalone_base else 4096
+                    if live["dynamic"] and floor <= actual <= ram:
+                        target = tuning.balance(actual, ram, free, floor, reserve)
                         if target != actual:
                             resize(target)
                 time.sleep(0.5)
@@ -643,12 +664,12 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 disk.commit()
             if console:
                 return dict(mode="console", generation=gen, cpus=cpus, memory_mib=ram,
-                            dynamic=live["dynamic"], network=False, temporary=not persistent,
+                            dynamic=live["dynamic"], network=online, temporary=not persistent,
                             changes=changes, elapsed_seconds=round(time.monotonic()-start, 1))
             if client.returncode:
                 raise RuntimeError((folder / "client.log").read_text()[-450:])
             if probe:
-                resize(max(4096 if not diagnostic else 0, ram - 64))
+                resize(max(4096 if not diagnostic and not standalone_base else 0, ram - 64))
                 resize(ram)
                 if any(x["actual_mib"] != x["requested_mib"] for x in changes):
                     raise RuntimeError("Guest did not acknowledge live RAM targets")
@@ -689,7 +710,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         raise RuntimeError("Incomplete job")
     result = root / "browser-results" / gen
     result.mkdir(parents=True)
-    png = result / ((task or "offline-browser") + ".png")
+    png = result / ((task or "offline-browser") + (".json" if kind == "shell" else ".png"))
     shutil.copyfile(session / png.name, png)
     receipt = {
         "generation": gen,
@@ -717,7 +738,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             (line for line in report.splitlines() if line.startswith("renderer ")), ""
         )
         detected = next(
-            (vendor for vendor in ("NVIDIA", "AMD") if vendor in renderer), None
+            (vendor for vendor in ("NVIDIA", "AMD", "Intel") if vendor in renderer), None
         )
         receipt["graphics_verified"] = bool(
             detected
@@ -725,6 +746,9 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             and "virgl" in renderer
             and "pixel [0, 255, 0, 255]" in report.splitlines()
         )
+    if kind == "shell":
+        evidence = json.loads(png.read_bytes())
+        receipt.update({k: evidence[k] for k in ("exit", "timed_out", "elapsed_ms", "output_bytes")})
     (result / "receipt.json").write_text(json.dumps(receipt, indent=2))
     if graphics:
         if not receipt["graphics_verified"]:
@@ -763,7 +787,7 @@ def main():
         print(json.dumps(inspect(opts.command, opts.confirm, opts.generation)))
         return
     if not opts.confirm:
-        parser.error("Review the T3 session and pass --confirm")
+        parser.error("Review the session and pass --confirm")
     result = run_fixture(opts)
     if opts.command == "console" or "fixture" in sys.argv[1:]:
         print(json.dumps(result))
@@ -771,7 +795,7 @@ def main():
         if opts.graphics:
             print("Virtual graphics verified by pixel readback", result["graphics"])
         print(result["cpus"], "vCPUs,", result["memory_mib"], "MiB at startup")
-        print("Verified T3 OS browser result", result["artifact"], sep="\n")
+        print("Browser test passed", result["artifact"], sep="\n")
 
 
 def release_base_cache(selected=None):
@@ -789,6 +813,19 @@ def release_base_cache(selected=None):
         pass
 
 
+def admit(opts):
+    """Refuse a job for lack of memory before claiming it, so it stays queued."""
+    if opts.diagnostic:
+        return
+    prefs, count = tuning.load(root), os.cpu_count() or 1
+    if is_acer_backed(check_base(opts.graphics)):
+        tuning.browser_plan(prefs, *tuning.windows_memory(), count)
+    else:
+        cfg = load_os_config().get("virtual_machine", {})
+        tuning.os_plan(prefs, *tuning.windows_memory(), tuning.windows_total(), count,
+                       cfg.get("host_reserve_mib", 0), cfg.get("power_policy", "balanced"))
+
+
 def run_fixture(opts, task=None, observer=None):
     import assignments
 
@@ -800,22 +837,23 @@ def run_fixture(opts, task=None, observer=None):
                 break
             except PermissionError:
                 if attempt == 9:
-                    raise RuntimeError("A T3 job is already running") from None
+                    raise RuntimeError("The virtual machine is busy. Wait for the current job or window to close.") from None
                 time.sleep(0.05)
         generation = uuid.uuid4().hex
         claimed = False
+        kind, goal = "fixture", None
         publish(root / "active.json", {"state": "starting", "generation": generation})
         try:
             if os.path.lexists(root / ".paused"):
                 raise RuntimeError("Local work paused")
             if task:
-                check_base(opts.graphics)
-                if not opts.diagnostic:
-                    tuning.browser_plan(tuning.load(root), *tuning.windows_memory(), os.cpu_count() or 1)
-                kind, _ = assignments.claim(root, task, generation)
+                admit(opts)
+                kind, goal = assignments.claim(root, task, generation)
                 claimed = True
-                if kind != "fixture":
-                    raise ValueError("Expected a queued fixture")
+                if kind not in ("fixture", "shell"):
+                    raise ValueError("Expected a queued shell or browser job")
+                if kind == "shell" and opts.graphics:
+                    raise ValueError("Shell jobs do not use the graphics test")
             with tempfile.TemporaryDirectory(dir=root, prefix=f"boot-{generation}-") as tmp:
                 selected_for_cache = check_base(opts.graphics, getattr(opts, "command", None) == "console")
                 result = boot(
@@ -831,10 +869,13 @@ def run_fixture(opts, task=None, observer=None):
                     persistent=getattr(opts, "persistent", False),
                     recovery=getattr(opts, "recovery", None),
                     storage_bus=getattr(opts, "storage_bus", None),
+                    kind=kind,
+                    goal=goal,
                 )
             release_base_cache(selected_for_cache)
             if claimed:
-                result["assignment"] = assignments.finish(root, task, "completed")
+                result["assignment"] = assignments.finish(
+                    root, task, "completed" if result.get("exit", 0) == 0 else "review")
                 claimed = False
             return result
         finally:

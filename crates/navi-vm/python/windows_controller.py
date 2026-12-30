@@ -1,6 +1,7 @@
 """Native Windows admission checks and front end for Navi's Rust job ledger."""
 import argparse
 import ctypes
+import importlib.util
 import json
 import msvcrt
 import os
@@ -41,6 +42,26 @@ def private(path):
         raise ValueError("VM directories cannot be links")
 
 
+def navi_os(prefs, cpu):
+    """Whether a Navi OS image is linked and could start now."""
+    helper = BIN.parent / "t3" / "os_image.py"
+    if not helper.is_file():
+        return dict(linked=False, error="This installation does not include the Navi OS tools")
+    spec = importlib.util.spec_from_file_location("os_image", helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    state = module.status(ROOT)
+    if state["linked"]:
+        vm = load_os_settings(ROOT)["virtual_machine"]
+        try:
+            n, memory, _ = os_plan(prefs, *windows_memory(), windows_total(), cpu,
+                                   vm["host_reserve_mib"], vm["power_policy"])
+            state["capacity"] = dict(cpus=n, ceiling_mib=memory)
+        except RuntimeError as exc:
+            state["capacity_error"] = str(exc)
+    return state
+
+
 def checks():
     ram = available()
     cpu = min(128, os.cpu_count() or 1)
@@ -77,6 +98,7 @@ def checks():
         report["t3"]["browser_capacity"] = dict(cpus=n, ceiling_mib=memory)
     except RuntimeError as exc:
         report["t3"]["browser_capacity_error"] = str(exc)
+    report["navi_os"] = navi_os(prefs, cpu)
     if ram >= 12288 and (prefs["max_gib"] or 8) >= 8:
         n, extra = plan(prefs, ram, cpu)
         report["t3"]["capacity"] = dict(cpus=n, ceiling_mib=8192+extra)

@@ -9,13 +9,26 @@ from pathlib import Path
 OS_PROFILES = ("worker", "browser", "development", "desktop", "sandbox", "maintenance", "recovery")
 OS_GPU_MODES = ("auto", "integrated", "dedicated", "software", "headless")
 OS_ACCELERATORS = ("auto", "whpx", "kvm", "tcg")
-OS_STORAGE_BUSES = ("ide", "virtio-blk", "virtio-scsi")
+OS_STORAGE_BUSES = ("auto", "ide", "virtio-blk", "virtio-scsi")
 OS_POWER_POLICIES = ("balanced", "performance", "efficiency")
 OS_NETWORK_POLICIES = ("isolated", "restricted", "internet", "development", "maintenance")
 OS_CHANNELS = ("stable", "beta", "nightly", "pinned")
 OS_SCHEDULES = ("daily", "weekly", "manual")
 OS_SANDBOX_POLICIES = ("strict", "standard")
 OS_STARTUP_MODES = ("on_demand", "manual")
+
+# What the running system uses. Everything else is stored for later versions and
+# reported as not in effect, so the interface never offers a switch that does nothing.
+OS_APPLIED = {
+    "windows": {
+        ("virtual_machine", "storage_bus"),
+        ("virtual_machine", "power_policy"),
+        ("virtual_machine", "host_reserve_mib"),
+        ("security", "network_policy"),
+    },
+    "linux": set(),
+}
+OS_APPLIED_NETWORKS = ("isolated", "internet")
 
 OS_REBOOT_REQUIRED_FIELDS = {
     ("virtual_machine", "max_ram_gib"),
@@ -38,10 +51,10 @@ def os_defaults():
             "min_ram_gib": 2,
             "max_ram_gib": 0,
             "max_cpus": 0,
-            "host_reserve_mib": 4096,
+            "host_reserve_mib": 0,
             "gpu_mode": "auto",
             "acceleration": "auto",
-            "storage_bus": "ide",
+            "storage_bus": "auto",
             "expanding_storage": True,
             "power_policy": "balanced",
         },
@@ -119,8 +132,8 @@ def validate_os_settings(raw):
         raise ValueError("max_ram_gib must be 0 (auto) or 4..264 (>= min_ram_gib)")
     if type(vm["max_cpus"]) is not int or not 0 <= vm["max_cpus"] <= 128:
         raise ValueError("max_cpus must be 0 (auto) or 1..128")
-    if type(vm["host_reserve_mib"]) is not int or not 1024 <= vm["host_reserve_mib"] <= 65536:
-        raise ValueError("host_reserve_mib must be 1024..65536")
+    if type(vm["host_reserve_mib"]) is not int or (vm["host_reserve_mib"] != 0 and not 2048 <= vm["host_reserve_mib"] <= 65536):
+        raise ValueError("host_reserve_mib must be 0 (auto) or 2048..65536")
     if vm["gpu_mode"] not in OS_GPU_MODES:
         raise ValueError(f"gpu_mode must be one of {OS_GPU_MODES}")
     if vm["acceleration"] not in OS_ACCELERATORS:
@@ -224,6 +237,12 @@ def save_os_settings(root, raw):
     }
 
 
+def os_not_applied(plat):
+    applied = OS_APPLIED.get(plat, set())
+    return sorted(f"{section}.{key}" for section, values in os_defaults().items() if section != "schema_version"
+                  for key in values if (section, key) not in applied)
+
+
 def os_effective_state(root, *, platform_name=None):
     plat = platform_name or ("windows" if os.name == "nt" else "linux")
     cfg = load_os_settings(root)
@@ -244,5 +263,7 @@ def os_effective_state(root, *, platform_name=None):
         "platform": plat,
         "settings": copy.deepcopy(cfg),
         "unsupported_options": unsupported,
+        "not_applied": os_not_applied(plat),
+        "network_choices": list(OS_APPLIED_NETWORKS),
         "reboot_required_keys": [f"{s}.{k}" for s, k in sorted(OS_REBOOT_REQUIRED_FIELDS)],
     }

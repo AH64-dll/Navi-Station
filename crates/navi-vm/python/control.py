@@ -216,7 +216,7 @@ def commands(args, *, expected_boot=None):
     parser.add_argument("--task", help="exact local queue ID")
     parser.add_argument(
         "--kind",
-        choices=["fixture", "text", "python"],
+        choices=["fixture", "text", "python", "shell"],
         help="assignment type for enqueue",
     )
     parser.add_argument(
@@ -298,7 +298,7 @@ def commands(args, *, expected_boot=None):
     if opts.command in ("cancel", "dispatch") and (not opts.task or not opts.confirm):
         parser.error("use --task ID --confirm")
     if opts.command == "enqueue" and not opts.kind:
-        parser.error("specify --kind fixture, python or text")
+        parser.error("specify --kind fixture, python, shell or text")
     if opts.command != "enqueue" and opts.kind:
         parser.error("--kind requires enqueue")
     if opts.task is not None and opts.command not in (
@@ -475,7 +475,7 @@ def commands(args, *, expected_boot=None):
     goal = ""
     if c == "text" or (c == "enqueue" and opts.kind == "text"):
         goal = sys.stdin.read(4097).strip()
-    if c == "enqueue" and opts.kind == "python":
+    if c == "enqueue" and opts.kind in ("python", "shell"):
         goal = sys.stdin.buffer.read(65537).decode("utf-8")
     if opts.project_id:
         station.request(opts.project_id)
@@ -569,8 +569,8 @@ def commands(args, *, expected_boot=None):
             kind = c
             if c == "fixture":
                 goal = assignments.FIXTURE
-        if not goal or len(goal.encode()) > 4096:
-            raise ValueError("need 1 to 4096 bytes on stdin")
+        if not goal or len(goal.encode()) > (65536 if kind == "shell" else 4096):
+            raise ValueError("Task is empty or too large")
         job = {
             "id": opts.task if c == "dispatch" else uuid.uuid4().hex,
             "kind": kind,
@@ -595,6 +595,8 @@ def deliver(session, job, task, cid):
             result["backend"] = "linux-tcg"
         else:
             result = rust("send", session, cid, data=job, timeout=130)
+            if job["kind"] == "shell":
+                result.update(json.loads((session / (job["id"] + ".json")).read_text()))
     except Exception:
         if task:
             try:

@@ -41,6 +41,7 @@ fn execute(job: &Job) -> Result<Value> {
             "\nimport sys\nresult=run()\nif json.load(sys.stdin)['goal']=='Navi graphics check': result['graphics']=graphics()\nprint(json.dumps(result))"
         ),
         "text" => concat!(include_str!("../python/providers.py"), "\nguest_main()"),
+        "shell" => include_str!("../python/guest_shell.py"),
         _ => bail!("unrecognized capability"),
     };
     Ok(serde_json::from_slice(&py(script, &json!(job))?)?)
@@ -57,7 +58,7 @@ fn verify(job: &Job, result: &Value, dir: &Path) -> Result<Value> {
                 result,
             )?,
         ),
-        "python" => {
+        "python" | "shell" => {
             ensure!(
                 result["id"] == job.id && result["generation"] == job.generation,
                 "invalid guest identity"
@@ -169,7 +170,7 @@ fn main() -> Result<()> {
     let argv: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = argv.iter().map(String::as_str).collect();
     #[cfg(windows)]
-    if matches!(args.first(),Some(&("queue"|"enqueue"|"batch"|"dispatch"|"cancel"|"windows-event"|"events"|"inbox"|"budget"|"usage"|"reconcile"|"sync"|"sync-pending"|"dashboard"))) {
+    if matches!(args.first(),Some(&("queue"|"result"|"enqueue"|"batch"|"dispatch"|"cancel"|"windows-event"|"events"|"inbox"|"budget"|"usage"|"reconcile"|"sync"|"sync-pending"|"dashboard"))) {
         let helper=std::env::current_exe()?.with_file_name("t3").join("windows_queue.py");
         ensure!(helper.is_file(),"Windows queue tools are missing");
         let op=if args[0]=="windows-event" {"event"} else {args[0]};
@@ -191,8 +192,13 @@ fn main() -> Result<()> {
         let script = concat!(include_str!("../python/tuning.py"), "\n",
                              include_str!("../python/navi_os_settings.py"), "\n",
                              include_str!("../python/windows_gpu.py"), "\n", include_str!("../python/windows_controller.py"));
-        let status = Command::new(interpreter::find()).args(["-I","-B","-c",script])
-            .arg(std::env::current_exe()?).args(&argv).status()?;
+        // Together these are longer than the Windows command-line limit.
+        let file = std::env::temp_dir().join(format!("navi-vm-{}.py", uuid::Uuid::new_v4().simple()));
+        fs::OpenOptions::new().write(true).create_new(true).open(&file)?.write_all(script.as_bytes())?;
+        let status = Command::new(interpreter::find()).args(["-I","-B"]).arg(&file)
+            .arg(std::env::current_exe()?).args(&argv).status();
+        let _ = fs::remove_file(&file);
+        let status = status?;
         ensure!(status.success(), "Windows VM controller failed");
         return Ok(());
     }
@@ -273,7 +279,7 @@ fn main() -> Result<()> {
                 #[cfg(windows)]
                 ("send-port", [pid]) => {
                     let generation = fs::read_to_string(dir.join("generation.txt"))?;
-                    let job: Job = serde_json::from_value(input()?)?;
+                    let job: Job = serde_json::from_value(bounded_input(512 * 1024)?)?;
                     job.validate(generation.trim(), now()?)?;
                     let host = dir.join("host");
                     run(&mut db, &dir, &job, || {
@@ -284,7 +290,7 @@ fn main() -> Result<()> {
                 #[cfg(target_os="linux")]
                 ("send", [cid]) => {
                     let generation = fs::read_to_string(dir.join("generation.txt"))?;
-                    let job: Job = serde_json::from_value(input()?)?;
+                    let job: Job = serde_json::from_value(bounded_input(512 * 1024)?)?;
                     job.validate(generation.trim(), now()?)?;
                     let host = dir.join("host");
                     run(&mut db, &dir, &job, || {
