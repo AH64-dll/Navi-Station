@@ -17,7 +17,9 @@ with tempfile.TemporaryDirectory(prefix="Navi job ") as tmp:
                      + (64 * 1024**3).to_bytes(8, "big") + bytes(64))
     options = SimpleNamespace(accel="whpx", diagnostic=False, probe_balloon=False, graphics=False)
     task = jobs.assignments.enqueue(root, "shell", "echo hi")["id"]
-    with patch.object(t3.tuning, "windows_memory", return_value=(1000, 1000)):
+    # Packages built without the guest worker have no disk to check, so supply one.
+    base = patch.object(t3, "check_base", return_value=disk)
+    with base, patch.object(t3.tuning, "windows_memory", return_value=(1000, 1000)):
         try:
             t3.run_fixture(options, task)
             raise AssertionError("Started without memory")
@@ -31,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix="Navi job ") as tmp:
         seen.update(options)
         raise RuntimeError("The guest did not answer")
 
-    with patch.object(t3.tuning, "windows_memory", return_value=(12000, 12000)), patch.object(t3, "boot", boot):
+    with base, patch.object(t3.tuning, "windows_memory", return_value=(12000, 12000)), patch.object(t3, "boot", boot):
         try:
             t3.run_fixture(options, task)
             raise AssertionError("Failure was hidden")
