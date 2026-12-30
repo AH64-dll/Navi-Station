@@ -73,9 +73,9 @@ No new Linux run was made. These Linux figures come from earlier reports in this
 
 | Measurement | Linux | Windows | Same conditions? |
 |---|---|---|---|
-| Worker, first text, median and 95th percentile | 4.4 and 8.0 ms | 20 and 22 to 24 ms | Same script. Linux used an optimized build on different hardware. |
+| Worker, first text, median and 95th percentile | 4.4 and 8.0 ms | 20 and 22 to 24 ms | Same script. Linux used an optimized build and its hardware was not recorded. |
 | Worker, full reply including a 60 ms pause | 65 and 68 ms | 84 and 89 to 100 ms | As above |
-| Full T3 start, browser check and shutdown | 31 to 46 s | 43 to 79 s | No. Linux waits a fixed time for startup and uses a different browser check. |
+| Full T3 start, browser check and shutdown | 31 to 46 s | 43 to 79 s | Partly. Both take the same browser screenshot, with identical results. Linux waits a fixed time for startup instead of detecting it. |
 
 The Windows worker figures come from three rounds of 30 starts with `scripts/qa-navi/worker-timing.py`. Interface, voice and idle figures have no Linux counterpart.
 
