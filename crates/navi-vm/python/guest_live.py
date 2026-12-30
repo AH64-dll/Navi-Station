@@ -52,9 +52,8 @@ class Output:
 
 
 class Command:
-    def __init__(self, ident, group, folder, script, account):
+    def __init__(self, ident, folder, script, account):
         self.id = ident
-        self.group = group
         self.output = Output()
         self.started = time.monotonic()
         self.elapsed = None
@@ -134,15 +133,10 @@ class Service:
                 old = [k for k, c in self.commands.items() if c.done.is_set()]
                 for ident in old[:max(0, len(old) - FINISHED)]:
                     del self.commands[ident]
-                command = Command(request["id"], request["group"], request["folder"], request["script"], self.account)
+                command = Command(request["id"], request["folder"], request["script"], self.account)
                 self.commands[command.id] = command
             command.done.wait(request["wait"])
             return command.report()
-        if op == "stop_group":
-            chosen = [c for c in list(self.commands.values()) if c.group == request["group"]]
-            for command in chosen:
-                command.stop()
-            return dict(stopped=len(chosen))
         command = self.commands.get(request["id"])
         if command is None:
             raise RuntimeError("That command is no longer available. Navi OS may have restarted since.")

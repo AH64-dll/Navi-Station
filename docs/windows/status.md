@@ -26,7 +26,7 @@ This is a preview. Keep the original Fedora environment.
 | Migration | Pass on copies | Edit, reopen, exact restore, upgrade and rollback with the real project database | Switching daily use to Windows |
 | Navi Setup | Pass in private folders | The real window installed the bundle, linked all three parts, removed and added parts, repaired a damaged file and uninstalled | A real install on a user's account, other PCs, turning on Windows Hypervisor Platform |
 | Navi OS | Pass | Bash jobs, automatic sign-in, internet when allowed, graphics on Radeon and RTX 4050, two saved sessions. See [the review](../NAVI-OS-REVIEW.md) | Intel graphics, long daily use |
-| Agents using virtual machines | Pass | Allowed projects run commands freely in the saved Navi OS: permission, revocation, parallel commands, restart, saving, recovery and the network filter. Other projects ask for each offline job | A live provider choosing to use the tool by itself |
+| Agents using virtual machines | Pass | Agents linked to a project run commands and one-off jobs without approval: live Claude Code and Codex, parallel commands, pausing, restart, saving, recovery and the network filter | A live OpenCode session |
 | Clean-machine build | Pass | Windows and Linux workflows on hosted runners | T3 OS, which needs the Acer image |
 | Signed release | Blocked | Checksums only | Needs a code-signing certificate |
 

@@ -8,16 +8,16 @@ December 30, 2026, on Windows 11 with 24 GiB RAM, 12 logical processors, Radeon 
 
 1. Navi OS is one QCOW2 disk with Ubuntu 26.04, developer tools and T3. Navi VM starts it with QEMU and Windows Hypervisor Platform.
 2. The disk is never written to. The saved machine writes to a copy that replaces the last save only after a clean shutdown and a disk check. A temporary session writes to a layer that is deleted.
-3. The saved machine stays on for agents. Navi passes a small command service to it at startup through systemd credentials, so the disk does not change with Navi. Commands run as the desktop user, over a virtual serial port that only the program running the machine can open. That program checks the project's permission for every command.
+3. The saved machine stays on for agents. Navi passes a small command service to it at startup through systemd credentials, so the disk does not change with Navi. Commands run as the desktop user, over a virtual serial port that only the program running the machine can open. That program keeps each project to its own commands and records what ran.
 4. Its internet traffic passes a filter on the Windows side. The filter allows public addresses and name lookups, and drops everything for this PC and local networks. If the filter stops, nothing gets out.
-5. A project without permission can ask for a one-off job. It runs offline in a temporary session, after the owner approves it.
+5. An agent can also run a one-off job. It runs offline in a temporary session that is deleted.
 
 ## Problems found
 
 | Area | Problem | State |
 |---|---|---|
-| Agents | A job could only take a fixed browser screenshot or ask a model a question. No agent could run anything | Fixed. Agents in a project the owner allowed once work freely in a machine that stays on |
-| Agents | The first fix asked for approval of every script and deleted the machine afterwards. T3 OS exists to avoid exactly that | Fixed. This is now only for projects without permission |
+| Agents | A job could only take a fixed browser screenshot or ask a model a question. No agent could run anything | Fixed. Agents started from a project work freely in a machine that stays on |
+| Agents | The first fix asked for approval of every script and deleted the machine afterwards. T3 OS exists to avoid exactly that | Fixed. Nothing asks for approval anymore, by the owner's decision. Pausing agents and the command history remain |
 | Network | With internet on, the machine could also reach programs on this PC and the home network | Fixed with the filter on the Windows side |
 | Agents | Node, npm and uv were installed for one account that jobs cannot read | Fixed |
 | Memory | The full-size guest needed 8.7 GB free, although it works in 1.5 GB | Fixed. It needs 4.9 GB free here, which includes 3 GB kept for Windows |
@@ -44,7 +44,7 @@ December 30, 2026, on Windows 11 with 24 GiB RAM, 12 logical processors, Radeon 
 
 ## Sign-in and passwords
 
-The Linux account has no password and can use `sudo` without one, as in WSL. The disk is protected by the Windows account that owns it. Anyone who can use that Windows account can open Navi OS and its saved changes. So can agents in every project you allow.
+The Linux account has no password and can use `sudo` without one, as in WSL. The disk is protected by the Windows account that owns it. Anyone who can use that Windows account can open Navi OS and its saved changes. So can agents you start from any project, without asking.
 
 ## Measurements
 

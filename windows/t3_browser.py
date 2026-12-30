@@ -556,10 +556,20 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 raise TimeoutError("Monitor timed out")
 
             def cmd(op, **args):
-                pipe.write(
-                    json.dumps({"execute": op, "arguments": args}).encode() + b"\n"
-                )
-                ans = receive()
+                try:
+                    pipe.write(
+                        json.dumps({"execute": op, "arguments": args}).encode() + b"\n"
+                    )
+                    ans = receive()
+                except TimeoutError:
+                    raise
+                except (OSError, ValueError) as exc:
+                    # The monitor closes a moment before the process is reported as ended.
+                    try:
+                        proc.wait(5)
+                    except subprocess.TimeoutExpired:
+                        raise exc from None
+                    raise RuntimeError(f"{label} stopped unexpectedly") from None
                 if "error" in ans:
                     raise RuntimeError(ans)
                 return ans["return"]

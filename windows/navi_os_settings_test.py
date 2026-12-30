@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="Navi os-settings ") as tmp:
     assert initial["platform"] == "windows"
     cfg = initial["settings"]
     assert cfg["navi_os"]["profile"] == "worker"
-    assert cfg["security"]["network_policy"] == "isolated"
+    assert cfg["security"]["network_policy"] == "internet"
     assert cfg["security"]["clipboard_enabled"] is False
     assert cfg["security"]["telemetry_enabled"] is False
     assert cfg["updates"]["channel"] == "stable"
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix="Navi os-settings ") as tmp:
     bad["security"]["network_policy"] = "not-a-policy"
     vm("os-settings", "--config", "-", data=json.dumps(bad).encode(), fail=True)
     after_bad = vm("os-settings")
-    assert after_bad["settings"]["security"]["network_policy"] == "isolated"
+    assert after_bad["settings"]["security"]["network_policy"] == "internet"
     assert after_bad["settings"]["navi_os"]["profile"] == "development"
 
 print("Navi OS 6-area Station settings CLI persistence, validation, and restart detection passed")

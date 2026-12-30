@@ -39,7 +39,7 @@ From PowerShell, `python -I -B "$env:LOCALAPPDATA\Programs\Navi Station\installe
 
 Navi OS is one Linux machine that you and your agents share. It keeps its files, programs and sign-ins. In Navi Console, open Settings → Virtual machine → **Navi OS**.
 
-- **Start**, **Show window** and **Save and shut down** control it. It also starts by itself when an allowed agent needs it, without opening a window.
+- **Start**, **Show window** and **Save and shut down** control it. It also starts by itself when an agent needs it, without opening a window.
 - The menu of the Navi icon near the clock has the same choices. Without Navi Console, use **Navi VM** from the Start menu.
 - **Open and discard changes** starts a separate copy that is deleted when you close it.
 - Changes are saved when it shuts down: with the button, with `sudo poweroff` inside it, or when you quit Navi. If the PC runs low on memory or disk space, Navi saves and shuts it down.
@@ -49,18 +49,17 @@ You are signed in automatically, and `sudo` asks for no password. To use Claude,
 
 ## Agents in Navi OS
 
-Agents that you start from a project in Navi Console can work in Navi OS. The first time one tries, Navi shows a notice. Choose **Allow** once for that project under Settings → Virtual machine → Navi OS → Projects.
-
-Agents in an allowed project then work without asking:
+Agents that you start from a project in Navi Console can use Navi OS right away. Navi does not ask you first.
 
 - They can run any command, install programs, leave services running and use the internet. This includes any account you sign in to inside Navi OS.
-- They cannot open files on this PC, or reach programs on it or other devices on your home network. Navi enforces this from Windows, so nothing inside Navi OS can change it.
-- Allowed projects share the machine and can see each other's files in it. Each starts in its own folder under `~/Code`.
+- From Navi OS they cannot open files on this PC, or reach programs on it or other devices on your home network. Navi enforces this from Windows, so nothing inside Navi OS can change it.
+- All projects share the machine and can see each other's files in it. Each starts in its own folder under `~/Code`.
 - Files do not move between Windows and Navi OS by themselves. Agents clone a repository or write the files they need.
+- For a risky script, an agent can also use a separate copy that is offline and deleted afterwards. These runs are listed under **Jobs**.
 
-**Recent commands** shows what ran. **Ask me first** takes the permission back and stops what that project is running. **Allow internet in Navi OS** can be switched while it runs.
+Under Settings → Virtual machine, **Recent commands** in Navi OS shows what ran. **Pause agents** under Jobs stops new commands and jobs. It does not end what is already running; use **Save and shut down** for that. **Allow internet in Navi OS** can be switched while it runs.
 
-A project that is not allowed can still ask to run one script at a time, offline, in a copy that is deleted afterwards. These wait under Settings → Virtual machine → **Jobs** until you read them and choose **Run**. **Pause new jobs** stops both kinds.
+These rules cover Navi's virtual machines only. When an agent wants to run something directly on this PC, its own approval settings still apply.
 
 ## Start and exit
 

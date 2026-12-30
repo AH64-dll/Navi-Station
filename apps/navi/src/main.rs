@@ -284,6 +284,22 @@ impl StationStart {
     }
 }
 
+/// Start Navi VM without a window. It keeps running when its caller ends.
+#[cfg(windows)]
+fn background_vm(args: &[&str]) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe.with_file_name("navi-vm.exe"))
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(platform::CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Navi VM did not start: {e}"))
+}
+
 impl App {
     #[cfg(test)]
     fn new() -> Result<Arc<Self>> {
@@ -1287,17 +1303,18 @@ impl App {
             // Started here so it outlives the agent that needed it. It reports its own state.
             #[cfg(windows)]
             "navi_os_start" if self.workspace_profile.is_none() => {
-                use std::os::windows::process::CommandExt;
-                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                std::process::Command::new(exe.with_file_name("navi-vm.exe"))
-                    .args(["console", "--persistent", "--hidden", "--confirm"])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .creation_flags(platform::CREATE_NO_WINDOW)
-                    .spawn()
-                    .map_err(|e| format!("Navi OS did not start: {e}"))?;
+                background_vm(&["console", "--persistent", "--hidden", "--confirm"])?;
                 Ok(json!({"starting":true}))
+            }
+            // A one-off job an agent added. It waits for a free machine and records its result.
+            #[cfg(windows)]
+            "vm_job_start" if self.workspace_profile.is_none() => {
+                let task = p["task"].as_str().unwrap_or_default();
+                if task.len() != 32 || !task.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+                    return Err("Unknown job".into());
+                }
+                background_vm(&["dispatch", "--unattended", "--confirm", "--task", task])?;
+                Ok(json!({"started":true}))
             }
             "workspace_stop" if self.workspace_profile.is_some() => {
                 TERMINATE.store(true, Ordering::SeqCst);

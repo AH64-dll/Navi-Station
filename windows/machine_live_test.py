@@ -81,14 +81,7 @@ with tempfile.TemporaryDirectory(prefix="Navi machine ", ignore_cleanup_errors=T
             ids.append(json.loads(out)["result"]["project"]["id"])
         shop, second = ids
 
-        # Nothing runs, and nothing starts, before the owner allows the project.
-        check("asked the user to allow" in tool(shop, "navi_os_run", command="id"), "ran without permission")
-        check(navi_machine.projects(vm)[shop]["state"] == "asked", "request not recorded")
-        check(cli("os", "state")["state"] == "stopped", "started without permission")
-        cli("os", "decide", "--project-id", second, "--state", "declined", "--confirm")
-        check("Do not ask again" in tool(second, "navi_os_run", command="id"), "declined project ran")
-        cli("os", "decide", "--project-id", shop, "--state", "allowed", "--confirm")
-
+        # No setup and no question: the first command starts the machine.
         start = time.monotonic()
         text = run(shop, "pwd; sudo -n id -u; curl -sm15 -o /dev/null -w '%{http_code}' https://example.com")
         print("First command after", round(time.monotonic() - start, 1), "s")
@@ -108,11 +101,10 @@ with tempfile.TemporaryDirectory(prefix="Navi machine ", ignore_cleanup_errors=T
         # The owner of another project cannot run, read or stop anything here.
         text = run(shop, "echo secret; sleep 100", wait_seconds=1)
         ident = re.search("id ([0-9a-f]{12})", text).group(1)
-        for state in ("declined", "allowed"):
-            cli("os", "decide", "--project-id", second, "--state", state, "--confirm")
-            for more in ({}, dict(stop=True)):
-                check("secret" not in tool(second, "navi_os_output", id=ident, wait_seconds=1, **more), "leaked")
+        for more in ({}, dict(stop=True)):
+            check("secret" not in tool(second, "navi_os_output", id=ident, wait_seconds=1, **more), "leaked")
         check("Still running" in tool(shop, "navi_os_output", id=ident, wait_seconds=1), "stopped by another project")
+        check(tool(shop, "navi_os_output", id=ident, stop=True).startswith("Stopped"), "not stopped")
 
         # Several agents at once.
         results = {}
@@ -124,16 +116,8 @@ with tempfile.TemporaryDirectory(prefix="Navi machine ", ignore_cleanup_errors=T
         check(all(f"result-{n}\n" in results[n] for n in range(6)), results)
         print("Six commands of 2 s together", round(time.monotonic() - start, 1), "s")
 
-        # Taking permission away stops what is running.
-        cli("os", "decide", "--project-id", shop, "--state", "declined", "--confirm")
-        time.sleep(3)
-        check("sleep 100" not in run(second, "pgrep -af 'sleep 10[0]' || true"), "kept running after refusal")
-        check("chose not to" in tool(shop, "navi_os_run", command="id"), "ran after refusal")
-        cli("os", "decide", "--project-id", shop, "--state", "allowed", "--confirm")
-
         # The owner can turn the internet off while it runs, and pause everything.
-        settings = navi_machine.online(vm)
-        check(settings, "internet was not turned on")
+        check(navi_machine.online(vm), "internet is not on by default")
         import navi_os_settings
         options = navi_os_settings.load_os_settings(vm)
         options["security"]["network_policy"] = "isolated"
@@ -144,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix="Navi machine ", ignore_cleanup_errors=T
         check("paused" in tool(shop, "navi_os_run", command="id"), "ran while paused")
         cli("resume")
 
-        # A one-off job can run beside it, and a restart inside the guest is survivable.
+        # A restart inside the guest is survivable.
         run(shop, "sudo systemctl --no-block reboot", wait_seconds=2)
         time.sleep(4)
         start = time.monotonic()
@@ -160,7 +144,21 @@ with tempfile.TemporaryDirectory(prefix="Navi machine ", ignore_cleanup_errors=T
         rows = navi_machine.history(vm)
         check(rows[0]["script"] == "cat note" and rows[0]["exit"] == 0, rows[:2])
         shut_down()
-        print("Navi OS machine passed: permission, persistence, commands kept to their project, revocation, internet switch, restart and save")
+
+        # One-off jobs start by themselves, wait for each other and leave nothing behind.
+        jobs = [re.search("[0-9a-f]{32}", tool(shop, "navi_run_in_vm", language=language, script=script)).group()
+                for language, script in (("bash", "ls ~/note; echo $((6*7)); curl -sm3 https://example.com || echo offline"),
+                                         ("bash", "exit 3"), ("python", "print(6*7)"))]
+        end = time.monotonic() + 240
+        texts = []
+        while time.monotonic() < end:
+            texts = [tool(shop, "navi_vm_result", job=job) for job in jobs]
+            if not any("Waiting" in t or "Running" in t for t in texts):
+                break
+            time.sleep(3)
+        check("42\noffline" in texts[0] and "Exit code 3." in texts[1] and texts[2].rstrip().endswith("42"), texts)
+        check("does not belong" in tool(second, "navi_vm_result", job=jobs[0]), "another project read the job")
+        print("Navi OS machine passed: no questions, persistence, commands kept to their project, internet switch, pause, restart, save and one-off jobs")
     finally:
         state = cli("os", "state")
         if state.get("generation"):
@@ -182,7 +180,7 @@ with tempfile.TemporaryDirectory(prefix="Navi machine ", ignore_cleanup_errors=T
     t3.root = root
     os_image.link(root, os.environ["NAVI_TEST_OS"])
     project = "prj-0a0b0c0d"
-    navi_machine.decide(root, project, "allowed", "Recovery")
+    navi_machine.register(root, project, "Recovery")
 
     def session(recovery=None):
         options = SimpleNamespace(command="console", persistent=True, hidden=True, accel="whpx", diagnostic=False,

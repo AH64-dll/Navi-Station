@@ -79,7 +79,8 @@ def os_defaults():
             "credential_mode": "ephemeral-per-session",
         },
         "security": {
-            "network_policy": "isolated",
+            # Agents need the internet for ordinary work. Navi keeps it off the local network.
+            "network_policy": "internet" if os.name == "nt" else "isolated",
             "clipboard_enabled": False,
             "host_folder_grants": [],
             "sandbox_policy": "strict",

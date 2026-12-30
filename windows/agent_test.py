@@ -48,7 +48,7 @@ def mcp(pid, other):
         "navi_progress", "navi_track_task", "navi_report_progress", "navi_run_in_vm", "navi_vm_result", "navi_os_run", "navi_os_output"}
     for i in range(3,11):
         assert replies[i]["result"]["isError"] == (6 <= i <= 9), str(replies[i])[:300]
-    # Asking for a job only queues it, and only the same project can read it back.
+    # The job starts by itself, and only the same project can read it back.
     job = re.search(r"[0-9a-f]{32}", replies[10]["result"]["content"][0]["text"]).group()
     def result(project):
         lines = "".join(json.dumps(dict(q, jsonrpc="2.0"))+"\n" for q in
@@ -57,7 +57,13 @@ def mcp(pid, other):
                              env=env, check=True, timeout=20).stdout
         return next(r for r in map(json.loads, raw.splitlines()) if r["id"] == 2)["result"]
     own, foreign = result(pid), result(other)
-    assert not own["isError"] and "Waiting for the user" in own["content"][0]["text"], own
+    for _ in range(60):
+        if "Reason:" in own["content"][0]["text"]:
+            break
+        time.sleep(.5)
+        own = result(pid)
+    # No Navi OS disk is linked here, and the agent must learn why nothing ran.
+    assert not own["isError"] and re.search("Did not start. Reason: .*(not linked|guest worker)", own["content"][0]["text"]), own
     assert foreign["isError"] and "uname" not in str(foreign), foreign
     db = sqlite3.connect(home/"data/station.sqlite3")
     try:

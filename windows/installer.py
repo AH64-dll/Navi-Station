@@ -574,7 +574,7 @@ class Installer:
             found = hypervisor()
             row("Navi VM", found, "Ready" if found else "Windows Hypervisor Platform is turned off", "hypervisor")
         if "console" in chosen and "vm" in chosen:
-            row("Console \u2194 VM", True, "Linked. Agents can ask to run jobs in the virtual machine")
+            row("Console \u2194 VM", True, "Linked. Agents can work in the virtual machine")
         if "vm" in chosen:
             row("VM \u2194 Navi OS", image["linked"],
                 f"Linked to {Path(image['image']).name}" if image["linked"]

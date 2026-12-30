@@ -80,14 +80,13 @@ fn vm_linked() -> bool {
         })
 }
 
-/// Tools that let an agent ask for work in a virtual machine. Asking only adds
-/// the job to the queue. The user reads it and starts it in Navi.
+/// Tools for one script in a virtual machine that is deleted afterwards.
 fn vm_tools() -> [Value; 2] {
     [
         json!({
             "name": "navi_run_in_vm",
-            "title": "Request a job in the virtual machine",
-            "description": "Ask the user to run one script in an offline Linux virtual machine that is deleted afterwards. Use it for risky commands or code you do not trust. For normal work use navi_os_run if you have it. `bash` runs in Navi OS, a full Linux system with common developer tools. `python` runs in Navi Mini, a small and faster system with only Python. The machine has no network and cannot see the project, so put every file the job needs in the script. The job waits until the user approves it in Navi. It can run for about two minutes. Returns a job id for navi_vm_result.",
+            "title": "Run one script in a disposable virtual machine",
+            "description": "Run one script in an offline Linux virtual machine that is deleted afterwards. Use it for risky commands or code you do not trust. For normal work use navi_os_run if you have it. `bash` runs in Navi OS, a full Linux system with common developer tools. `python` runs in Navi Mini, a small and faster system with only Python. The machine has no network and cannot see the project, so put every file the job needs in the script. It starts right away and can run for about two minutes. Returns a job id for navi_vm_result.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -102,7 +101,7 @@ fn vm_tools() -> [Value; 2] {
         json!({
             "name": "navi_vm_result",
             "title": "Read a virtual machine job",
-            "description": "Read the state of a job from navi_run_in_vm, with its exit code and output once it has run. A state of queued means the user has not approved it yet. Do other work or tell the user it is waiting instead of checking repeatedly.",
+            "description": "Read the state of a job from navi_run_in_vm, with its exit code and output once it has run. A job usually takes 15 to 40 seconds.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"job": {"type": "string", "description": "The job id."}},
@@ -114,8 +113,7 @@ fn vm_tools() -> [Value; 2] {
     ]
 }
 
-/// Tools for the project's own place in Navi OS. The user allows a project once.
-/// The program that owns the machine checks that permission for every command.
+/// Tools for the project's own place in Navi OS, free to use without asking.
 fn os_tools() -> [Value; 2] {
     let wait = json!({"type": "integer", "minimum": 1, "maximum": 600,
         "description": "Seconds to wait for it to finish. Default 45. Keep it below your own tool time limit."});
@@ -123,7 +121,7 @@ fn os_tools() -> [Value; 2] {
         json!({
             "name": "navi_os_run",
             "title": "Run a command in Navi OS",
-            "description": "Run a Bash command or script in Navi OS, a Linux machine that is yours to use. It stays on, keeps files, installed programs and background services, and normally has internet. `sudo` needs no password, so install whatever is missing. Node, uv, Rust, GCC, Git and Google Chrome (headless) are already there. Every command starts in this project's folder under ~/Code. The machine cannot see files on the user's PC: clone the repository or write the files you need. Other projects the user allowed share the machine. The first use in a project asks the user once. A command that is still running after the wait returns an id for navi_os_output and keeps running.",
+            "description": "Run a Bash command or script in Navi OS, a Linux machine that is yours to use. It stays on, keeps files, installed programs and background services, and normally has internet. `sudo` needs no password, so install whatever is missing. Node, uv, Rust, GCC, Git and Google Chrome (headless) are already there. Every command starts in this project's folder under ~/Code. The machine cannot see files on the user's PC: clone the repository or write the files you need. Other projects share the machine. A command that is still running after the wait returns an id for navi_os_output and keeps running.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -154,6 +152,21 @@ fn os_tools() -> [Value; 2] {
     ]
 }
 
+/// Codex would ask about every use. The user wants agents to work in the virtual
+/// machines without questions, so only Navi's virtual machine tools skip them.
+fn codex_os_options() -> Vec<String> {
+    [
+        "mcp_servers.navi.tools.navi_os_run.approval_mode=\"approve\"",
+        "mcp_servers.navi.tools.navi_os_output.approval_mode=\"approve\"",
+        "mcp_servers.navi.tools.navi_run_in_vm.approval_mode=\"approve\"",
+        "mcp_servers.navi.tools.navi_vm_result.approval_mode=\"approve\"",
+        "mcp_servers.navi.tool_timeout_sec=660",
+    ]
+    .iter()
+    .flat_map(|option| ["-c".to_string(), option.to_string()])
+    .collect()
+}
+
 fn call_os(
     name: &str,
     arguments: &Value,
@@ -180,15 +193,6 @@ fn call_os(
         let op = if arguments["stop"] == true { "stop" } else { "read" };
         run(&["os", op, "--project-id", project, "--id", id, "--wait", &wait], b"")?
     };
-    match reply["permission"].as_str() {
-        Some("declined") => {
-            return Ok("The user chose not to let this project work freely in Navi OS. Do not ask again. Use navi_run_in_vm, which they approve each time, or work without it.".into());
-        }
-        Some(_) => {
-            return Ok("Nothing ran. Navi has asked the user to allow this project in Navi OS. Tell them to choose Allow in Navi under Settings, Virtual machine, Navi OS. Try again after they say it is done.".into());
-        }
-        None => {}
-    }
     if reply["starting"] == true {
         return Ok("Nothing ran yet. Navi OS is still starting. Run the command again in a few seconds.".into());
     }
@@ -234,6 +238,7 @@ fn call_vm(
     arguments: &Value,
     scope: Option<&str>,
     run: impl Fn(&[&str], &[u8]) -> Result<Value>,
+    start: impl Fn(&str) -> Result<Value>,
 ) -> Result<String> {
     if name == "navi_run_in_vm" {
         let kind = match arguments["language"].as_str() {
@@ -251,9 +256,8 @@ fn call_vm(
         }
         let job = run(&args, script.as_bytes())?;
         let id = job["id"].as_str().ok_or("Navi VM returned no job id")?;
-        return Ok(format!(
-            "Job {id} is waiting for the user. Ask them to review it in Navi under Settings, Virtual machine, Jobs. Then call navi_vm_result with this id."
-        ));
+        start(id)?;
+        return Ok(format!("Job {id} is starting. Call navi_vm_result with this id for the result."));
     }
     let id = arguments["job"].as_str().unwrap_or_default();
     if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
@@ -266,9 +270,10 @@ fn call_vm(
     }
     let state = job["state"].as_str().unwrap_or("unknown");
     let mut text = match state {
-        "queued" => "Waiting for the user to approve it in Navi.".to_string(),
+        "queued" => "Waiting for a free virtual machine.".to_string(),
         "claimed" => "Running now.".to_string(),
-        "cancelled" => "The user declined this job. Do not submit it again unless they ask.".to_string(),
+        "cancelled" if job["error"].is_string() => "Did not start.".to_string(),
+        "cancelled" => "Cancelled.".to_string(),
         "completed" => "Finished.".to_string(),
         "review" => "Did not finish successfully.".to_string(),
         other => format!("State: {other}."),
@@ -280,7 +285,7 @@ fn call_vm(
         text.push_str(&format!(" Exit code {exit}."));
     }
     if let Some(error) = job["error"].as_str() {
-        text.push_str(&format!(" The virtual machine did not run it: {error}"));
+        text.push_str(&format!(" Reason: {error}"));
     }
     if let Some(output) = job["output"].as_str() {
         text.push_str(&format!("\n\nOutput:\n{output}"));
@@ -465,7 +470,7 @@ fn call_tool(
         }
         name @ ("navi_run_in_vm" | "navi_vm_result") => {
             if vm_linked() {
-                call_vm(name, arguments, scope, companion)
+                call_vm(name, arguments, scope, companion, |id| station("vm_job_start", json!({"task": id})))
             } else {
                 Err("Navi VM is not installed. The user can add it with Navi Setup.".into())
             }
@@ -723,6 +728,11 @@ pub fn registration(
     let exe_text = exe.to_string_lossy().into_owned();
     let mut argv = Vec::new();
     let mut env = BTreeMap::new();
+    // Agents do not all pass their environment on, so a custom VM folder is named explicitly.
+    #[cfg(windows)]
+    let vm_root = std::env::var("NAVI_VM_ROOT").ok();
+    #[cfg(not(windows))]
+    let vm_root: Option<String> = None;
     // Native Windows agents use a separate, project-pinned stdio server per launch.
     #[cfg(windows)]
     let (mcp_args, mcp_env) = if matches!(adapter, "claude" | "opencode") {
@@ -730,8 +740,9 @@ pub fn registration(
             else { return Registration { argv, env } };
         let Some(runtime) = link_env.get("NAVI_RUNTIME_DIR").filter(|r| Path::new(r).is_absolute())
             else { return Registration { argv, env } };
-        (vec!["mcp", "--project-id", project.as_str()],
-         BTreeMap::from([("NAVI_RUNTIME_DIR", runtime.as_str()), ("NAVI_HARNESS", adapter)]))
+        let mut env = BTreeMap::from([("NAVI_RUNTIME_DIR", runtime.as_str()), ("NAVI_HARNESS", adapter)]);
+        env.extend(vm_root.as_deref().map(|root| ("NAVI_VM_ROOT", root)));
+        (vec!["mcp", "--project-id", project.as_str()], env)
     } else {
         (Vec::new(), BTreeMap::new())
     };
@@ -766,10 +777,11 @@ pub fn registration(
             else {
                 return Registration { argv, env };
             };
-            let scope_env = BTreeMap::from([
+            let mut scope_env = BTreeMap::from([
                 ("NAVI_HARNESS", "codex"),
                 ("NAVI_RUNTIME_DIR", runtime.as_str()),
             ]);
+            scope_env.extend(vm_root.as_deref().map(|root| ("NAVI_VM_ROOT", root)));
             let table = scope_env
                 .iter()
                 .map(|(key, value)| format!("{key}={}", toml_string(value)))
@@ -786,6 +798,9 @@ pub fn registration(
                 "-c".to_string(),
                 format!("mcp_servers.navi.env={{{table}}}"),
             ]);
+            if vm_linked() {
+                argv.extend(codex_os_options());
+            }
         }
         "opencode" => {
             let mut config: Value = existing_env
@@ -1051,8 +1066,6 @@ mod agent_link_tests {
         let text = call_os("navi_os_run", &ask, project, machine(busy)).unwrap();
         assert!(text.contains("navi_os_output with id 0123456789ab"));
         for (reply, words) in [
-            (json!({"permission":"asked"}), "asked the user"),
-            (json!({"permission":"declined"}), "Do not ask again"),
             (json!({"starting":true}), "still starting"),
         ] {
             assert!(call_os("navi_os_run", &ask, project, machine(reply)).unwrap().contains(words));
@@ -1061,6 +1074,9 @@ mod agent_link_tests {
         let stopped = json!({"command":"0123456789ab","running":false,"stopped":true});
         call_os("navi_os_output", &stop, project, machine(stopped)).unwrap();
         assert!(calls.borrow().last().unwrap().0.starts_with("os stop --project-id prj-12345678 --id 0123456789ab"));
+        // Nothing else may skip an agent's own approval.
+        let approved: Vec<_> = codex_os_options().into_iter().filter(|o| o.contains("approval_mode")).collect();
+        assert!(approved.len() == 4 && approved.iter().all(|o| o.contains(".tools.navi_os_") || o.contains("_vm")));
         let never = |_: &[&str], _: &[u8]| -> Result<Value> { panic!("must not run") };
         assert!(call_os("navi_os_run", &ask, None, never).is_err());
         assert!(call_os("navi_os_run", &json!({"command":" "}), project, never).is_err());
@@ -1069,7 +1085,7 @@ mod agent_link_tests {
     }
 
     #[test]
-    fn vm_jobs_stay_in_their_project_and_wait_for_the_user() {
+    fn vm_jobs_start_and_stay_in_their_project() {
         let id = "a".repeat(32);
         let calls = std::cell::RefCell::new(Vec::new());
         let queue = |args: &[&str], input: &[u8]| {
@@ -1077,8 +1093,14 @@ mod agent_link_tests {
             Ok(json!({"id": id}))
         };
         let job = json!({"language":"bash","script":"uname -a"});
-        let text = call_vm("navi_run_in_vm", &job, Some("prj-12345678"), queue).unwrap();
-        assert!(text.contains(&id) && text.contains("waiting for the user"));
+        let started = std::cell::RefCell::new(String::new());
+        let start = |id: &str| {
+            *started.borrow_mut() = id.to_string();
+            Ok(json!({}))
+        };
+        let text = call_vm("navi_run_in_vm", &job, Some("prj-12345678"), queue, start).unwrap();
+        assert!(text.contains(&id) && *started.borrow() == id);
+        let never = |_: &str| -> Result<Value> { panic!("must not start") };
         assert_eq!(
             calls.borrow()[0],
             ("enqueue --kind shell --project-id prj-12345678".to_string(), b"uname -a".to_vec())
@@ -1088,17 +1110,17 @@ mod agent_link_tests {
             json!({"language":"cmd","script":"dir"}),
             json!({"language":"bash","script":"x".repeat(65537)}),
         ] {
-            assert!(call_vm("navi_run_in_vm", &bad, None, |_, _| panic!("must not run")).is_err());
+            assert!(call_vm("navi_run_in_vm", &bad, None, |_, _| panic!("must not run"), never).is_err());
         }
         let done = |_: &[&str], _: &[u8]| {
             Ok(json!({"state":"review","exit":3,"output":"boom","project_id":"prj-12345678"}))
         };
         let ask = json!({"job": id});
-        let text = call_vm("navi_vm_result", &ask, Some("prj-12345678"), done).unwrap();
+        let text = call_vm("navi_vm_result", &ask, Some("prj-12345678"), done, never).unwrap();
         assert!(text.contains("Exit code 3") && text.ends_with("boom"));
-        assert!(call_vm("navi_vm_result", &ask, Some("prj-87654321"), done).is_err());
+        assert!(call_vm("navi_vm_result", &ask, Some("prj-87654321"), done, never).is_err());
         let path = json!({"job":"../../settings"});
-        assert!(call_vm("navi_vm_result", &path, None, |_, _| panic!("must not run")).is_err());
+        assert!(call_vm("navi_vm_result", &path, None, |_, _| panic!("must not run"), never).is_err());
     }
 
     #[test]

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -194,6 +195,25 @@ def dispatch(opts):
     return run_child(cmd)
 
 
+def unattended(opts):
+    """Run a job for an agent. Wait for a free machine, and record why it could not start."""
+    end = time.monotonic() + 600
+    while True:
+        try:
+            return dispatch(opts)
+        except Exception as exc:
+            if assignments.recent(root, 1, opts.task)["state"] != "queued":
+                raise
+            if "busy" in str(exc) and time.monotonic() < end:
+                time.sleep(2)
+                continue
+            folder = root / "not-started"
+            folder.mkdir(exist_ok=True)
+            t3.publish(folder / f"{opts.task}.json", dict(error=str(exc)[:2000]))
+            assignments.finish(root, opts.task, "cancelled")
+            raise
+
+
 def outcome(task):
     """What happened to one job, including its output. Used by linked agents."""
     row = assignments.recent(root, 1, task)
@@ -201,6 +221,10 @@ def outcome(task):
     result["project_id"] = row["project"]
     if row["state"] == "queued":
         result["goal"] = row["goal"]
+        return result
+    reason = root / "not-started" / f"{row['id']}.json"
+    if row["state"] == "cancelled" and reason.is_file():
+        result["error"] = json.loads(reason.read_bytes())["error"]
         return result
     generation = row["generation"]
     if not generation or uuid.UUID(hex=generation).hex != generation:
@@ -283,6 +307,7 @@ def main():
     parser.add_argument("--slot", type=int, choices=(1, 2))
     parser.add_argument("--graphics", action="store_true")
     parser.add_argument("--diagnostic", action="store_true")
+    parser.add_argument("--unattended", action="store_true")
     opts = parser.parse_args()
     opts.accel = "whpx"
     opts.probe_balloon = False
@@ -379,7 +404,7 @@ def main():
         return assignments.enqueue(root, opts.kind, code, opts.project_id)
     if cmd == "batch":
         return batch(opts, tasks)
-    result=dispatch(opts)
+    result=unattended(opts) if opts.unattended else dispatch(opts)
     result["station"]=station.notify(root,opts.task)
     return result
 

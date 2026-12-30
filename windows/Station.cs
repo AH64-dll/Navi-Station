@@ -173,7 +173,7 @@ partial class Station : Form {
                     }
                 }catch(Exception e){MessageBox.Show(e.Message,"Navi OS");return;}
             }
-            string prompt=persistent?"Open "+os+" in its own window and keep your changes? To save, type \"sudo poweroff\" in the window or choose Shut down "+os+" from this menu."+(linked?" Agents in projects you allowed use this same system.":" Closing the window without shutting down can require recovery."):interactive?"Open "+os+" in its own window? Everything you change is discarded when it closes.":"Start "+os+" and run the built-in test? Nothing is saved.";
+            string prompt=persistent?"Open "+os+" in its own window and keep your changes? To save, type \"sudo poweroff\" in the window or choose Shut down "+os+" from this menu."+(linked?" Agents use this same system.":" Closing the window without shutting down can require recovery."):interactive?"Open "+os+" in its own window? Everything you change is discarded when it closes.":"Start "+os+" and run the built-in test? Nothing is saved.";
             if(interactive)prompt+=linked?" You are signed in automatically.":" Sign in with your T3 OS account.";
             if(sender==recover)prompt="Try a copy of the interrupted disk? Recent writes may be incomplete. The interrupted file will be archived. "+prompt;
             if(sender==rollback)prompt="Return to the last saved disk? The unfinished disk will be archived separately. "+prompt;
@@ -344,67 +344,9 @@ partial class Station : Form {
         StopMachine(false);
         return "{\"ok\":true,\"result\":{}}";
     }
-    static string DecideProject(object values){
-        var options=values as Dictionary<string,object>;
-        string id=options==null?"":options["project"] as string ?? "",state=options==null?"":options["state"] as string,name="";
-        if(!System.Text.RegularExpressions.Regex.IsMatch(id,"\\Aprj-[0-9a-f]{8}\\z"))throw new IOException("Unknown project");
-        if(state!="allowed" && state!="declined")throw new IOException("Unknown answer");
-        foreach(char c in options["name"] as string ?? "")name+=c=='"' || c=='\\' || c<' '?' ':c;
-        return Resources(null,"os decide --confirm --project-id "+id+" --state "+state+" --name=\""+name+"\"");
-    }
     static string FirstLine(string text){
         foreach(string line in text.Split('\n'))if(line.Trim().Length>0 && !line.StartsWith("usage:"))return line.Trim();
         return "The virtual machine request failed";
-    }
-    // Tell the owner when an agent has added a job. Watching the queue file costs nothing while idle.
-    void WatchJobs(){
-        if(!File.Exists(Path.Combine(Root,"navi-vm.exe")))return;
-        Directory.CreateDirectory(VmRoot);
-        var seen=new HashSet<string>();
-        bool first=true;
-        var delay=new Timer{Interval=700};
-        var watch=new FileSystemWatcher(VmRoot,"assignments.sqlite*"){NotifyFilter=NotifyFilters.LastWrite|NotifyFilters.Size|NotifyFilters.FileName,SynchronizingObject=this};
-        var asks=new FileSystemWatcher(VmRoot,"projects.json"){NotifyFilter=NotifyFilters.LastWrite|NotifyFilters.FileName,SynchronizingObject=this};
-        FileSystemEventHandler changed=delegate{if(!delay.Enabled)delay.Start();};
-        watch.Changed+=changed;watch.Created+=changed;
-        asks.Changed+=changed;asks.Created+=changed;asks.Renamed+=delegate{changed(null,null);};
-        bool os=false;
-        delay.Tick+=async delegate{
-            delay.Stop();
-            try{
-                var reply=await Task.Run(()=>Resources(null,"dashboard"));
-                var data=(Dictionary<string,object>)Json().Deserialize<Dictionary<string,object>>(reply)["result"];
-                int added=0;
-                foreach(Dictionary<string,object> job in (System.Collections.IEnumerable)data["queue"])
-                    if((string)job["state"]=="queued" && seen.Add((string)job["id"]) && !first)added++;
-                string asking=null;
-                foreach(var entry in (Dictionary<string,object>)data["projects"]){
-                    var project=(Dictionary<string,object>)entry.Value;
-                    if((string)project["state"]!="asked")seen.Remove(entry.Key);
-                    else if(seen.Add(entry.Key))asking=(string)project["name"];
-                }
-                first=false;
-                if(asking!=null){
-                    if(Test)File.WriteAllText(Path.Combine(Home,"asked.txt"),asking);
-                    else if(!IsDisposed){
-                        os=true;
-                        tray.ShowBalloonTip(15000,"Navi","Agents in "+asking+" want to work freely in Navi OS. Click to allow it or not.",ToolTipIcon.Info);
-                    }
-                    return;
-                }
-                os=false;
-                if(added>0 && Test)File.WriteAllText(Path.Combine(Home,"notice.txt"),added.ToString());
-                else if(added>0 && !IsDisposed)tray.ShowBalloonTip(15000,"Navi",
-                    "A virtual machine job is waiting for your approval. Click to review it.",ToolTipIcon.Info);
-            }catch(Exception){/* The Jobs list shows the reason when it is opened. */}
-        };
-        if(!Test)tray.BalloonTipClicked+=async delegate{
-            Show();WindowState=FormWindowState.Normal;Activate();
-            await browser.CoreWebView2.ExecuteScriptAsync("window.naviJobs?.("+(os?"true":"false")+")");
-        };
-        FormClosed+=delegate{watch.Dispose();asks.Dispose();delay.Dispose();};
-        watch.EnableRaisingEvents=asks.EnableRaisingEvents=true;
-        delay.Start();
     }
     static string Resources(object values,string operation){
         RequireVm();
@@ -459,7 +401,6 @@ partial class Station : Form {
         core.WebMessageReceived+=Message;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Root,"bridge.js")));
         if(!Test)SetupTray();
-        WatchJobs();
         core.Navigate(Page);
         if(Test){
             for(int i=0;i<80;i++){
@@ -506,7 +447,7 @@ partial class Station : Form {
                                 if(!result.Contains("settings saved"))continue;
                                 File.WriteAllText(Path.Combine(Home,"save.json"),result);
                                 await core.ExecuteScriptAsync("document.getElementById('vm-details').open=true");
-                                foreach(string expected in new[]{"Accepting jobs","New jobs paused","Accepting jobs"}){
+                                foreach(string expected in new[]{"can use virtual machines","Agents paused","can use virtual machines"}){
                                     bool found=false;
                                     for(int step=0;step<35;step++){
                                         await Task.Delay(160);
@@ -514,59 +455,35 @@ partial class Station : Form {
                                         if(label.Contains(expected)){found=true;break;}
                                     }
                                     if(!found){Fail("VM dashboard state missing: "+expected);return;}
-                                    if(expected=="Accepting jobs" && File.Exists(Path.Combine(Home,"paused.json")))break;
+                                    if(expected=="can use virtual machines" && File.Exists(Path.Combine(Home,"paused.json")))break;
                                     await core.ExecuteScriptAsync("document.getElementById('vm-pause').click()");
-                                    if(expected=="New jobs paused")File.WriteAllText(Path.Combine(Home,"paused.json"),"true");
+                                    if(expected=="Agents paused")File.WriteAllText(Path.Combine(Home,"paused.json"),"true");
                                 }
                                 var job=Environment.GetEnvironmentVariable("NAVI_TEST_JOB");
                                 if(!String.IsNullOrEmpty(job)){
                                     string row="document.querySelector('[data-job=\""+job+"\"]')";
-                                    // Run stays disabled until the script has been shown.
-                                    if(await core.ExecuteScriptAsync(row+"?.querySelectorAll('button')[1].disabled")!="true"){Fail("Job could run unread");return;}
                                     await core.ExecuteScriptAsync(row+".querySelector('button').click()");
                                     string stage="read";
                                     for(int beat=0;beat<250 && stage!="done";beat++){
                                         await Task.Delay(200);
-                                        if(stage=="read" && await core.ExecuteScriptAsync(row+"?.querySelector('pre').textContent.includes('ran after approval')&&!"+row+".querySelectorAll('button')[1].disabled")=="true"){
+                                        if(stage=="read" && await core.ExecuteScriptAsync(row+"?.querySelector('pre').textContent.includes('ran from the list')")=="true"){
                                             using(var js=File.Create(Path.Combine(Home,"jobs.png")))
                                                 await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,js);
                                             await core.ExecuteScriptAsync(row+".querySelectorAll('button')[1].click()");
                                             stage="run";
                                         }else if(stage=="run" && await core.ExecuteScriptAsync(row+"?.textContent.includes('finished')")=="true")stage="done";
                                     }
-                                    // A job added while Navi is open must raise a notice.
-                                    using(var add=Process.Start(new ProcessStartInfo(Path.Combine(Root,"navi-vm.exe"),"enqueue --kind python"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true})){
-                                        add.StandardInput.Write("print(2)");add.StandardInput.Close();
-                                        await Task.Run(()=>add.WaitForExit());
-                                    }
-                                    for(int beat=0;beat<40 && !File.Exists(Path.Combine(Home,"notice.txt"));beat++)await Task.Delay(200);
-                                    if(!File.Exists(Path.Combine(Home,"notice.txt"))){Fail("No notice for a waiting job");return;}
                                     if(stage!="done"){Fail("Job list stopped at: "+stage+" "+await core.ExecuteScriptAsync("document.getElementById('vm-message').textContent"));return;}
                                 }
-                                var asked=Environment.GetEnvironmentVariable("NAVI_TEST_PROJECT");
-                                if(!String.IsNullOrEmpty(asked)){
-                                    string entry="document.querySelector('[data-project=\""+asked+"\"]')";
-                                    await core.ExecuteScriptAsync("window.naviJobs(true)");
-                                    string seenText="";
-                                    foreach(string phase in new[]{"Waiting for you","works freely","asks you first"}){
-                                        bool reached=false;
-                                        for(int beat=0;beat<60 && !reached;beat++){
-                                            await Task.Delay(200);
-                                            seenText=await core.ExecuteScriptAsync(entry+"?.querySelector('p').textContent");
-                                            reached=seenText.Contains(phase);
-                                        }
-                                        if(!reached){Fail("Project permission did not reach '"+phase+"': "+seenText+await core.ExecuteScriptAsync("document.getElementById('navios-message').textContent"));return;}
-                                        if(phase=="works freely"){
-                                            for(int beat=0;beat<30 && await core.ExecuteScriptAsync("document.getElementById('navios-internet').checked")!="true";beat++)await Task.Delay(200);
-                                            if(await core.ExecuteScriptAsync("document.getElementById('navios-internet').checked")!="true"){Fail("Internet setting not shown after allowing a project");return;}
-                                            using(var shot=File.Create(Path.Combine(Home,"navi-os.png")))
-                                                await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,shot);
-                                            File.Copy(Path.Combine(VmRoot,"projects.json"),Path.Combine(Home,"allowed.json"),true);
-                                        }
-                                        if(phase!="asks you first")await core.ExecuteScriptAsync(entry+".querySelector('button').click()");
-                                    }
-                                    if(!File.Exists(Path.Combine(Home,"asked.txt"))){Fail("No notice for a project that asked");return;}
+                                await core.ExecuteScriptAsync("document.getElementById('navios-details').open=true");
+                                string osText="";
+                                for(int beat=0;beat<60 && !osText.Contains("not linked");beat++){
+                                    await Task.Delay(200);
+                                    osText=await core.ExecuteScriptAsync("document.getElementById('navios-internet').checked?document.getElementById('navios-effective').textContent:''");
                                 }
+                                if(!osText.Contains("not linked")){Fail("Navi OS panel did not load");return;}
+                                using(var shot=File.Create(Path.Combine(Home,"navi-os.png")))
+                                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,shot);
                                 var linked=await core.ExecuteScriptAsync("(()=>{const box=id=>document.querySelector('[data-id='+id+'] .project-progress-link');if(!box('codex')||box('codex').checked||!box('claude').checked||!box('opencode').checked)return false;box('codex').click();box('claude').click();document.getElementById('settings-form').requestSubmit();return true;})()");
                                 if(linked!="true"){Fail("Missing agent progress controls");return;}
                                 for(int pass=0;pass<40;pass++){
@@ -610,12 +527,12 @@ partial class Station : Form {
                         string text=op=="windows_speak"?(string)options["text"]:"";
                         payload=SpeechCommand(op,text);
                         if(payload=="{}")payload="{\"ok\":true,\"result\":{}}";
-                    }else if(op=="windows_vm_project" || op=="windows_vm_machine" || op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume" || op=="windows_vm_os_settings" || op=="windows_vm_os_settings_save" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch"){
-                        bool job=op=="windows_vm_project" || op=="windows_vm_machine" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch";
+                    }else if(op=="windows_vm_machine" || op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume" || op=="windows_vm_os_settings" || op=="windows_vm_os_settings_save" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch"){
+                        bool job=op=="windows_vm_machine" || op=="windows_vm_result" || op=="windows_vm_cancel" || op=="windows_vm_dispatch";
                         object values=(job || op=="windows_vm_save" || op=="windows_vm_os_settings_save")?req["params"]:null;
                         if((op=="windows_vm_save" || op=="windows_vm_os_settings_save") && values==null)throw new IOException("Missing VM settings");
                         string operation=op.Substring("windows_vm_".Length);
-                        payload=await Task.Run(()=>operation=="dispatch"?Dispatch(JobId(values)):operation=="project"?DecideProject(values):operation=="machine"?MachineCommand(values):Resources(values,operation));
+                        payload=await Task.Run(()=>operation=="dispatch"?Dispatch(JobId(values)):operation=="machine"?MachineCommand(values):Resources(values,operation));
                     }else payload=await Task.Run(()=>Call(body,op=="command"?1830000:45000));
                 }
                 finally{pending--;}

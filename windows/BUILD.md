@@ -59,7 +59,7 @@ Add `-Python` with the folder of a python.org installation to `package.ps1`. The
 
 ## Test agents in Navi OS
 
-`machine_test.py`, `net_guard_test.py` and `job_failure_test.py` need only the package. `machine_live_test.py` starts the real machine several times and also needs `NAVI_TEST_OS` with the path of a Navi OS disk, internet and about 5 GB of free memory. The disk is only read.
+`machine_test.py`, `net_guard_test.py` and `job_failure_test.py` need only the package. `machine_live_test.py` starts the real machine several times and also needs `NAVI_TEST_OS` with the path of a Navi OS disk, internet and about 5 GB of free memory. The disk is only read. `provider_test.py claude codex --confirm --navi-os DISK` lets signed-in agents run one command there and uses a little of their allowance.
 
 ## Evidence and outstanding work
 

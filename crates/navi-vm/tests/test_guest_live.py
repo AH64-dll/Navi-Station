@@ -42,8 +42,8 @@ class GuestLive(unittest.TestCase):
         self.assertEqual(reply.pop("ticket"), 7)
         return reply
 
-    def run_command(self, ident, script, wait=10, group="a"):
-        return self.ask(op="run", id=ident, group=group, folder="shop", script=script, wait=wait)
+    def run_command(self, ident, script, wait=10):
+        return self.ask(op="run", id=ident, folder="shop", script=script, wait=wait)
 
     def test_runs_in_the_project_folder(self):
         reply = self.run_command("1", "pwd; echo wrong >&2; exit 3")
@@ -64,12 +64,12 @@ class GuestLive(unittest.TestCase):
         start = time.monotonic()
         self.assertEqual(self.run_command("4", "sleep 20 & echo started")["output"], "started\n")
         self.assertLess(time.monotonic() - start, 5)
-        self.ask(op="stop_group", group="a")
+        self.ask(op="stop", id="4")
 
-    def test_only_the_group_stops(self):
-        self.run_command("5", "sleep 30", wait=0.1, group="b")
-        self.run_command("6", "sleep 30", wait=0.1, group="c")
-        self.ask(op="stop_group", group="b")
+    def test_only_the_chosen_command_stops(self):
+        self.run_command("5", "sleep 30", wait=0.1)
+        self.run_command("6", "sleep 30", wait=0.1)
+        self.ask(op="stop", id="5")
         self.assertFalse(self.ask(op="read", id="5", wait=5)["running"])
         self.assertTrue(self.ask(op="read", id="6", wait=0)["running"])
         self.ask(op="stop", id="6")

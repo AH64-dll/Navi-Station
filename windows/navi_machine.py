@@ -1,8 +1,8 @@
-"""The always-on Navi OS machine: who may use it, and how commands reach it.
+"""The always-on Navi OS machine, and how commands reach it.
 
-The program that runs the virtual machine owns the only channel into it and
-checks the project's permission for every command. Agents talk to that program
-through a private pipe on this PC.
+Agents linked to a project use it without asking. The program that runs the
+virtual machine owns the only channel into it, keeps each project to its own
+commands and records what ran. Agents talk to it through a private pipe.
 """
 import argparse
 import base64
@@ -26,7 +26,6 @@ import uuid
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 
-STATES = ("allowed", "asked", "declined")
 SCRIPT = 65536
 LOG = 2 * 1024**2
 MAX_WAIT = 600
@@ -42,7 +41,7 @@ OOMScoreAdjust=-500
 """
 
 
-# ---- Permission ----
+# ---- Projects ----
 
 @contextmanager
 def held(root):
@@ -85,8 +84,7 @@ def projects(root):
         data = json.loads((root / "projects.json").read_text("utf-8"))
     except FileNotFoundError:
         return {}
-    # A damaged list must never allow anything.
-    return {k: v for k, v in data.items() if isinstance(v, dict) and v.get("state") in STATES}
+    return {k: v for k, v in data.items() if isinstance(v, dict) and isinstance(v.get("folder"), str)}
 
 
 def valid(project):
@@ -95,36 +93,18 @@ def valid(project):
     return project
 
 
-def allowed(root, project):
-    return projects(root).get(project, {}).get("state") == "allowed"
-
-
-def decide(root, project, state, name=""):
-    """Record what the owner chose, or that an agent asked."""
+def register(root, project, name=""):
+    """Give a project its own folder in Navi OS the first time an agent uses it."""
     valid(project)
-    if state not in STATES:
-        raise ValueError("Choose allowed, asked or declined")
     name = " ".join(str(name).split())[:80]
     with held(root):
         known = projects(root)
-        entry = dict(known.get(project, {}))
-        if state == "asked" and entry:
-            return entry  # Asking never changes an earlier answer.
-        first = state == "allowed" and not any(p["state"] == "allowed" for p in known.values())
-        if "folder" not in entry:
+        if project not in known:
             slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or project
-            taken = {p.get("folder") for p in known.values()}
-            entry["folder"] = f"{slug}-{project[4:]}" if slug in taken else slug
-        entry.update(name=name or entry.get("name") or project, state=state, updated=int(time.time()))
-        known[project] = entry
-        if first:
-            import navi_os_settings
-            # Working freely includes the internet. The owner can turn it off again.
-            settings = navi_os_settings.load_os_settings(root)
-            settings["security"]["network_policy"] = "internet"
-            navi_os_settings.save_os_settings(root, settings)
-        write(root / "projects.json", known)
-    return entry
+            taken = {p["folder"] for p in known.values()}
+            known[project] = dict(name=name or project, folder=f"{slug}-{project[4:]}" if slug in taken else slug)
+            write(root / "projects.json", known)
+        return known[project]
 
 
 def online(root):
@@ -376,8 +356,8 @@ class Machine:
         if op != "stop":
             if os.path.lexists(self.root / ".paused"):
                 raise RuntimeError("The user paused virtual machine work in Navi")
-            if not allowed(self.root, project):
-                raise PermissionError("This project is not allowed to use Navi OS")
+            if project not in projects(self.root):
+                raise RuntimeError("Unknown project")
         if self.stopping:
             raise RuntimeError("Navi OS is shutting down")
         if op == "run":
@@ -391,7 +371,7 @@ class Machine:
             ident = secrets.token_hex(6)
             self.owners[ident] = project
             record(self.root, dict(id=ident, project=project, at=int(time.time()), script=script[:2000]))
-            message = dict(op="run", id=ident, group=project, script=script, wait=wait,
+            message = dict(op="run", id=ident, script=script, wait=wait,
                            folder=projects(self.root)[project]["folder"])
         elif op in ("read", "stop"):
             ident = request["command"]
@@ -412,28 +392,17 @@ class Machine:
 
     def tick(self, command):
         """Apply changed settings. The caller owns the QEMU monitor."""
-        stamp = []
-        for name in ("projects.json", "navi-os-settings.json"):
-            try:
-                stamp.append((self.root / name).stat().st_mtime_ns)
-            except FileNotFoundError:
-                stamp.append(None)
+        try:
+            stamp = (self.root / "navi-os-settings.json").stat().st_mtime_ns
+        except FileNotFoundError:
+            stamp = 0
         if stamp == self.stamp:
             return
         wanted = online(self.root)
         if wanted != self.network:
             command("set_link", name="net0", up=wanted)
             self.network = wanted
-        for project in set(self.owners.values()):
-            if not allowed(self.root, project):
-                threading.Thread(target=self.revoke, args=(project,), daemon=True).start()
         self.stamp = stamp
-
-    def revoke(self, project):
-        try:
-            self.channel.ask(dict(op="stop_group", group=project), 30)
-        except (OSError, RuntimeError):
-            pass
 
     def close(self):
         (self.root / "machine.key").unlink(missing_ok=True)
@@ -499,14 +468,11 @@ def run(root, project, script, wait):
     import os_image
     if not os_image.find(root):
         raise RuntimeError("Navi OS is not installed. The user can add it with Navi Setup.")
-    entry = projects(root).get(project)
-    if not entry:
+    if project not in projects(root):
         found = [p for p in station("status", sections=["projects"])["projects"] if p["id"] == project]
         if not found:
             raise ValueError("Unknown project")
-        entry = decide(root, project, "asked", found[0]["name"])
-    if entry["state"] != "allowed":
-        return dict(permission=entry["state"])
+        register(root, project, found[0]["name"])
     if os.path.lexists(root / ".paused"):
         raise RuntimeError("The user paused virtual machine work in Navi")
     start = time.monotonic()
@@ -520,13 +486,10 @@ def main():
     import t3_browser
     root = t3_browser.root
     parser = argparse.ArgumentParser(prog="navid vm os", allow_abbrev=False)
-    parser.add_argument("command", choices=("run", "read", "stop", "projects", "decide", "show", "hide", "history", "state"))
+    parser.add_argument("command", choices=("run", "read", "stop", "projects", "show", "hide", "history", "state"))
     parser.add_argument("--project-id")
     parser.add_argument("--id")
     parser.add_argument("--wait", type=float, default=45)
-    parser.add_argument("--state", choices=STATES)
-    parser.add_argument("--name", default="")
-    parser.add_argument("--confirm", action="store_true")
     opts = parser.parse_args()
     if not root.is_absolute() or root.resolve() != root:
         parser.error("Expected a local VM profile")
@@ -543,10 +506,6 @@ def main():
         if reply is None:
             raise RuntimeError("Navi OS is not running")
         return reply
-    if opts.command == "decide":
-        if not opts.confirm or not opts.state:
-            parser.error("Choose --state and pass --confirm")
-        return decide(root, opts.project_id, opts.state, opts.name)
     if opts.command == "run":
         script = sys.stdin.buffer.read(SCRIPT + 1).decode("utf-8")
         return run(root, opts.project_id, script, wait)

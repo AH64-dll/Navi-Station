@@ -1,4 +1,4 @@
-"""Who may use the always-on Navi OS, checked without starting a virtual machine."""
+"""How projects reach the always-on Navi OS, checked without starting a virtual machine."""
 import json
 import os
 import sys
@@ -26,25 +26,23 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
     import navi_machine as m
     import t3_browser
 
-    # Permission
-    assert m.decide(root, SHOP, "asked", " Web\n Shop ")["name"] == "Web Shop"
-    assert not m.allowed(root, SHOP) and not m.online(root)
-    m.decide(root, SHOP, "declined")
-    assert m.decide(root, SHOP, "asked")["state"] == "declined", "asking changed an answer"
-    assert m.decide(root, SHOP, "allowed")["folder"] == "web-shop" and m.online(root)
-    assert m.decide(root, OTHER, "allowed", "web shop")["folder"] == "web-shop-00000002"
+    # Projects
+    assert m.register(root, SHOP, " Web\n Shop ") == dict(name="Web Shop", folder="web-shop")
+    assert m.register(root, SHOP, "Renamed")["folder"] == "web-shop", "the folder moved"
+    assert m.register(root, OTHER, "web shop")["folder"] == "web-shop-00000002"
     for bad in ("prj-1", "prj-00000001\n", "../x", None):
-        refused(lambda bad=bad: m.decide(root, bad, "allowed"), "Unknown project")
-    (root / "projects.json").write_text(json.dumps({SHOP: {"state": "yes"}, OTHER: "allowed"}))
+        refused(lambda bad=bad: m.register(root, bad), "Unknown project")
+    (root / "projects.json").write_text(json.dumps({SHOP: {"folder": 1}, OTHER: "x"}))
     assert m.projects(root) == {}, "damaged entries were accepted"
-    m.decide(root, SHOP, "allowed", "Web Shop")
+    m.register(root, SHOP, "Web Shop")
+    m.register(root, OTHER, "Other")
 
-    # The first permission turns the internet on. Later ones respect the owner's choice.
+    # The internet is on by default and follows the owner's choice.
     import navi_os_settings as settings
+    assert m.online(root)
     values = settings.load_os_settings(root)
     values["security"]["network_policy"] = "isolated"
     settings.save_os_settings(root, values)
-    m.decide(root, OTHER, "allowed", "Other")
     assert not m.online(root)
 
     # The owner of the machine checks every request, whatever the client claims.
@@ -72,15 +70,12 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
     ident = reply["command"]
     refused(lambda: ask(op="read", project=OTHER, command=ident), "no longer available")
     refused(lambda: ask(op="stop", project=OTHER, command=ident), "no longer available")
-    refused(lambda: ask(op="run", project="prj-0000000f", script="ls"), "not allowed")
+    refused(lambda: ask(op="run", project="prj-0000000f", script="ls"), "Unknown project")
     refused(lambda: ask(op="run", project=SHOP, script="x" * 70000), "64 KiB")
     refused(lambda: ask(op="reboot", project=SHOP), "Unknown request")
     (root / ".paused").touch()
     refused(lambda: ask(op="run", project=SHOP, script="ls"), "paused")
     (root / ".paused").unlink()
-    m.decide(root, SHOP, "declined")
-    refused(lambda: ask(op="run", project=SHOP, script="ls"), "not allowed")
-    refused(lambda: ask(op="read", project=SHOP, command=ident), "not allowed")
     assert ask(op="stop", project=SHOP, command=ident)["command"] == ident
     log = m.history(root)
     assert [e["script"] for e in log] == ["ls"] and log[0]["project"] == SHOP
@@ -97,10 +92,14 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
     machine.close()
     assert m.call(root, dict(op="window", show=True)) is None
 
-    # Nothing starts for a project that is not allowed.
-    with patch("os_image.find", return_value=root), patch.object(m, "station", side_effect=AssertionError("started")):
-        assert m.run(root, SHOP, "ls", 1) == {"permission": "declined"}
+    # A new project is looked up in Navi Console, and only known ones get in.
+    def station(op, **_):
+        return dict(projects=[dict(id="prj-0000000a", name="New")]) if op == "status" else {}
+    with patch("os_image.find", return_value=root), patch.object(m, "station", station):
+        refused(lambda: m.run(root, "prj-0000000b", "ls", 0), "Unknown project")
+        assert m.run(root, "prj-0000000a", "ls", 0) == {"starting": True}
+        assert m.projects(root)["prj-0000000a"]["folder"] == "new"
     with patch("os_image.find", return_value=None):
         refused(lambda: m.run(root, OTHER, "ls", 1), "not installed")
     assert t3_browser.current(True) == {"state": "stopped"}
-print("Navi OS permission passed: asking, allowing, refusing, pausing, project separation and private access")
+print("Navi OS access passed: projects, internet setting, pausing, project separation and private access")
