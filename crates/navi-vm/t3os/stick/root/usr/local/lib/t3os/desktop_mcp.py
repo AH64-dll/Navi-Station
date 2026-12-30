@@ -3,9 +3,9 @@ screenshots, the mouse, and the keyboard.
 
 Each agent session gets its own screen (a t3os-space) on its first GUI action.
 The session holds one connection to the t3os-space daemon, and the daemon
-deletes the space when that connection closes, even if this process is killed
-or runs in Codex's sandbox. You watch any space from the main screen's t3os
-menu. T3OS_DISPLAY=:99 makes a session share the main screen instead.
+deletes the space 30 minutes after that connection closes, even if this process
+is killed or runs in Codex's sandbox. You watch any space from the main screen's
+t3os menu. T3OS_DISPLAY=:99 makes a session share the main screen instead.
 
 The space is tagged with the session's key (Claude's CLAUDE_CODE_SESSION_ID, or
 the thread id Codex sends with each tool call), so the session's shell commands
@@ -20,7 +20,6 @@ desktop.sh registers it for each agent:
 """
 
 import base64
-import inspect
 import json
 import os
 import re
@@ -30,12 +29,12 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 
 SHARED_DISPLAY = os.environ.get("T3OS_DISPLAY")
 SPACES = "/tmp/t3os-spaces"
 BUTTONS = {"left": "1", "middle": "2", "right": "3"}
 SCROLL = {"up": "4", "down": "5", "left": "6", "right": "7"}
+KEYS_WAIT = 0.2  # seconds an app needs to read its keys before and after a change of the keyboard
 CHROME = ["google-chrome", "--force-dark-mode", "--ozone-platform=x11", "--password-store=basic",
           "--no-first-run", "--no-default-browser-check"]
 
@@ -44,8 +43,8 @@ control it. It starts at your first desktop tool call. Call screen_info before
 you start a GUI app from the shell. Wait for its reply. Shells start headless
 and should then use the private DISPLAY. Check it before starting the app.
 To keep a GUI app open after its shell command ends, start it
-with `setsid -f` or the launch tool. The screen and its apps stop when the
-session ends."""
+with `setsid -f` or the launch tool. The screen and its apps stop 30
+minutes after the session ends."""
 
 SHARED = """Your desktop tools use the shared screen DISPLAY={d}. Other sessions and
 people can use it too."""
@@ -53,6 +52,7 @@ people can use it too."""
 space: dict = {}  # n, display, port once this session has a screen
 lock = threading.Lock()  # tools can run in parallel; they share one space
 mouse_lock = threading.Lock()  # a click during a drag would release the button
+type_lock = threading.Lock()  # two texts at once would take each other's spare keys
 notices: list[str] = []  # told to the agent once, in the next tool result
 session = {"key": os.environ.get("CLAUDE_CODE_SESSION_ID", "")}  # Codex: set from each call
 
@@ -136,6 +136,18 @@ def answers(path: str) -> bool:
     return True
 
 
+def folder() -> str:
+    """The session's working directory, or / while it does not exist. Not the home folder:
+    a command with a relative path must not change a file there."""
+    try:
+        return os.getcwd()
+    except FileNotFoundError:
+        # The agent removed its worktree, or left a branch and came back. Then there is a new
+        # folder with the same path, but this process is still in the old one.
+        path = os.readlink("/proc/self/cwd").removesuffix(" (deleted)")
+        return path if os.path.isdir(path) else "/"
+
+
 def display() -> str:
     """This session's display. Creates its space on first use."""
     if SHARED_DISPLAY:
@@ -150,7 +162,7 @@ def display() -> str:
             with open(f"/proc/{os.getppid()}/comm") as f:
                 agent = f.read().strip()
             space.update(daemon({"op": "create", "key": session["key"],
-                                 "label": f"{agent.capitalize()} · {os.path.basename(os.getcwd())}"}))
+                                 "label": f"{agent.capitalize()} · {os.path.basename(folder()) or '/'}"}))
             if old:
                 notices.append(f"Your old screen is gone. You now have a new empty screen, "
                                f"DISPLAY={space['display']}. Start your apps again on "
@@ -196,8 +208,8 @@ def spawn(args: list[str]) -> str:
         return ""
     display()
     with lock:
-        unit = f"t3os-space-{space['n']}-{uuid.uuid4().hex[:8]}.service"
-        daemon({"op": "run", "argv": args, "cwd": os.getcwd(), "unit": unit})
+        unit = f"t3os-space-{space['n']}-{os.urandom(4).hex()}.service"
+        daemon({"op": "run", "argv": args, "cwd": folder(), "unit": unit})
     return unit
 
 
@@ -225,13 +237,16 @@ def app_windows(d: str, first_only: bool = False) -> list[str] | None:
             continue
         if first_only:
             return [wid]
-        name = subprocess.run(["xdotool", "getwindowname", wid], env=env, capture_output=True, text=True, timeout=5)
-        geo = subprocess.run(["xdotool", "getwindowgeometry", "--shell", wid], env=env, capture_output=True,
-                             text=True, timeout=5)
+        name = subprocess.run(["xdotool", "getwindowname", wid], env=env, capture_output=True, text=True,
+                              errors="replace", timeout=5)
+        # xdotool getwindowgeometry adds the title bar and border to the position twice.
+        geo = subprocess.run(["xwininfo", "-id", wid], env=env, capture_output=True, text=True,
+                             errors="replace", timeout=5)
         if name.returncode != 0 or geo.returncode != 0:
             continue
-        g = dict(line.split("=", 1) for line in geo.stdout.split())
-        rows.append(f"{wid} {g['X']} {g['Y']} {g['WIDTH']} {g['HEIGHT']} {name.stdout.strip()}")
+        place = re.findall(r"^  (?:Absolute upper-left [XY]|Width|Height): +(-?\d+)$", geo.stdout, re.M)
+        if len(place) >= 4:
+            rows.append(f"{wid} {' '.join(place[-4:])} {name.stdout.strip()}")
     return rows
 
 
@@ -244,15 +259,37 @@ def tool(fn):
     """Registers fn as an MCP tool. Its docstring is the description, and its
     typed parameters are the input schema."""
     types = {int: "integer", float: "number", str: "string"}
-    params = inspect.signature(fn).parameters.values()
+    # Every idle agent session keeps this server open, so it does not load inspect.
+    # Tools take ordinary named arguments, with optional arguments last.
+    params = fn.__code__.co_varnames[:fn.__code__.co_argcount]
+    required = len(params) - len(fn.__defaults__ or ())
     TOOLS[fn.__name__] = (fn, {
         "name": fn.__name__,
-        "description": inspect.cleandoc(fn.__doc__ or ""),
+        "description": "\n".join(line.strip() for line in (fn.__doc__ or "").splitlines()),
         "inputSchema": {"type": "object",
-                        "properties": {p.name: {"type": types[p.annotation]} for p in params},
-                        "required": [p.name for p in params if p.default is inspect.Parameter.empty]},
+                        "properties": {name: {"type": types[fn.__annotations__[name]]} for name in params},
+                        "required": list(params[:required])},
     })
     return fn
+
+
+def check_screen(d: str, kind: str) -> None:
+    try:
+        probe = subprocess.run(["xdpyinfo", "-display", d], capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{kind.capitalize()} screen {d} did not answer X11 within 30 seconds.") from None
+    if probe.returncode:
+        raise RuntimeError(f"Cannot connect to {kind} screen {d}.")
+
+
+def shared_on_tailnet(port: int) -> bool:
+    # The daemon retries failed forwards when other screens open or close.
+    try:
+        status = subprocess.check_output(["tailscale", "serve", "status", "--json"],
+                                         stderr=subprocess.DEVNULL, timeout=2)
+        return json.loads(status)["TCP"][str(port)]["TCPForward"] == f"localhost:{port}"
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return False
 
 
 @tool
@@ -261,19 +298,19 @@ def screen_info() -> str:
     It returns DISPLAY and how a person can watch the screen. The reply also
     tells you how shell commands reach this screen."""
     if SHARED_DISPLAY:
+        check_screen(SHARED_DISPLAY, "shared")
         return f"Shared screen DISPLAY={SHARED_DISPLAY}."
     s = current()
-    d, host = s["display"], os.uname().nodename
-    try:
-        probe = subprocess.run(["xdpyinfo", "-display", d], capture_output=True, timeout=2)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"Private screen {d} did not answer X11 within 2 seconds.") from None
-    if probe.returncode:
-        raise RuntimeError(f"Cannot connect to private screen {d}.")
+    d, host, port = s["display"], os.uname().nodename, s["port"]
+    check_screen(d, "private")
     shell = f'Run `echo "$DISPLAY"` in the next shell. If it differs, prefix GUI commands with DISPLAY={d}.'
-    return told(f"Private screen: space {s['n']}, DISPLAY={d}. {shell} To watch: vnc://{host}:{s['port']} "
-                f"on the tailnet (without one, SSH tunnel to port {s['port']}), or t3os on the "
-                f"main screen. The screen stops when this session ends.")
+    if shared_on_tailnet(port):
+        watch = f"To watch: vnc://{host}:{port} on the tailnet (without one, SSH tunnel to port {port})"
+    else:
+        watch = ("Could not confirm Tailscale sharing. To watch, use an SSH tunnel "
+                 f"(`ssh -o ExitOnForwardFailure=yes -L {port}:localhost:{port} {host}`, then `vnc://localhost:{port}`)")
+    return told(f"Private screen: space {s['n']}, DISPLAY={d}. {shell} {watch}, or t3os on the "
+                f"main screen. The screen stops 30 minutes after this session ends.")
 
 
 @tool
@@ -281,10 +318,12 @@ def screenshot():
     """Take a screenshot of the full screen (1440x900). Other tools use the
     pixel coordinates of this image. The bar at the bottom names the open
     windows. The one with a pink line gets the keys that you type."""
-    image = Image(run("import", "-window", "root", "png:-"))
-    if SHARED_DISPLAY:
+    s = None if SHARED_DISPLAY else current()
+    # The default level (7) takes more CPU time than the rest of the screenshot. Level 1 gives the same pixels.
+    image = Image(run("import", "-window", "root", "-define", "png:compression-level=1", "png:-"))
+    if s is None:
         return image
-    d = display()
+    d = s["display"]
     hint = ""
     try:
         if not app_windows(d, first_only=True):
@@ -292,6 +331,8 @@ def screenshot():
                     f"Check that the app started with DISPLAY={d}.")
     except Exception:  # the hint is optional; never fail the screenshot
         pass
+    if current() != s:  # a new screen can have the same number, but not the same connection
+        raise RuntimeError(told("The screen was replaced during the screenshot. Take a new screenshot."))
     note = told(hint).strip()
     return [image, note] if note else image
 
@@ -306,7 +347,15 @@ def mouse(x: int, y: int, *args: str) -> str:
 def click(x: int, y: int, button: str = "left", count: int = 1) -> str:
     """Move the mouse to (x, y) and click. button: left, middle, or right.
     count: 2 gives a double click."""
-    return mouse(x, y, "click", "--repeat", str(count), BUTTONS[button])
+    reply = mouse(x, y, "click", "--repeat", str(count), BUTTONS[button])
+    # Openbox can hold the click back while the app already gets keys. Xlib exits if the
+    # screen goes away, so it runs in a process of its own.
+    try:
+        run(sys.executable, "-IS", os.path.join(os.path.dirname(__file__), "wait_button.py"),
+            BUTTONS[button], timeout=15)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("The click did not arrive within 15 seconds. Check the focus before you type.") from None
+    return told(reply)  # the check makes a new screen if this one died
 
 
 @tool
@@ -319,24 +368,83 @@ def move(x: int, y: int) -> str:
 def drag(x1: int, y1: int, x2: int, y2: int) -> str:
     """Drag with the left button from (x1, y1) to (x2, y2)."""
     # Openbox starts the drag on the first motion. Give it a second one to move the window.
+    # A drop on a page in Chrome needs three motions over the target. abs() keeps them on screen.
+    end = [arg for x in (abs(x2 - 2), abs(x2 - 1), x2) for arg in ("mousemove", str(x), str(y2), "sleep", "0.02")]
     return mouse(x1, y1, "mousedown", "1", "sleep", "0.02",
                  "mousemove", str((x1 + x2) // 2), str((y1 + y2) // 2), "sleep", "0.02",
-                 "mousemove", str(x2), str(y2), "sleep", "0.02", "mouseup", "1")
+                 *end, "mouseup", "1")
+
+
+def type_keys(text: str) -> None:
+    # It types about 140 characters per second. Leave room for a busy box.
+    run("xdotool", "type", "--delay", "12", "--", text, timeout=30 + len(text) / 30)
+
+
+def set_keys(codes: list[str], names: list[str]) -> None:
+    """Puts each key name on a keycode. An empty name frees the keycode."""
+    run("xmodmap", *[a for code, name in zip(codes, names) for a in ("-e", f"keycode {code} = {name}")])
+
+
+def type_with_spare_keys(text: str) -> None:
+    # xdotool puts a character that has no key on a spare key, and takes it off
+    # again right after the press. An app that reads the key later loses the
+    # character. So put them on spare keys before typing, and leave them there
+    # until the app is done. Type in parts if there are more than spare keys.
+    spare = re.findall(r"^keycode +(\d+) =\s*$", run("xmodmap", "-pke").decode(), re.M)
+    if not spare:
+        raise RuntimeError("this screen has no spare keys for characters outside ASCII")
+    used = 0
+    try:
+        while text:
+            extra = list(dict.fromkeys(c for c in text if c > "\x9f"))
+            end = text.index(extra[len(spare)]) if len(extra) > len(spare) else len(text)
+            used = max(used, min(len(extra), len(spare)))
+            set_keys(spare, [f"U{ord(c):04X}" for c in extra[:len(spare)]])
+            time.sleep(KEYS_WAIT)
+            type_keys(text[:end])
+            time.sleep(KEYS_WAIT)
+            text = text[end:]
+    finally:
+        set_keys(spare, [""] * used)  # Openbox is busy for a while after each key, also an unused one
 
 
 @tool
 def type_text(text: str) -> str:
-    """Type text into the window that has focus."""
-    # It types about 140 characters per second. Leave room for a busy box.
-    run("xdotool", "type", "--delay", "12", "--", text, timeout=30 + len(text) / 30)
+    """Type text into the window that has focus. A line break presses Return,
+    so it can send a form."""
+    # xdotool types "\n" as Linefeed, which GTK ignores, and "\r" as Return.
+    text = text.replace("\r\n", "\n").replace("\n", "\r")
+    with type_lock:
+        # A session that ends in the middle of a text does not free the spare keys. On a
+        # private screen that is fine, but a shared screen would never get them back.
+        if text.isascii() or SHARED_DISPLAY:
+            type_keys(text)
+        else:
+            type_with_spare_keys(text)
     return told()
+
+
+def without_alt(keys: str) -> str:
+    """Replaces the key names that xdotool sends with Alt by their keycodes. The
+    keyboard map says that Alt+F5 gives F5 too. The xdotool in Ubuntu reads
+    that as "F5 needs Alt"."""
+    names = r"\b(?:F\d+|KP_(?:Add|Divide|Multiply|Subtract))\b"
+    if not re.search(names, keys):
+        return keys
+    keymap = run("xmodmap", "-pke").decode()
+
+    def keycode(name: re.Match) -> str:
+        found = re.search(rf"^keycode +(\d+) = {name[0]}\b", keymap, re.M)
+        return found[1] if found else name[0]
+
+    return re.sub(names, keycode, keys)
 
 
 @tool
 def key(keys: str) -> str:
     """Press keys. Use xdotool syntax. Examples: "Return", "ctrl+l", "alt+Tab".
     For keys in order, use "ctrl+a BackSpace"."""
-    run("xdotool", "key", "--", *keys.split())
+    run("xdotool", "key", "--", *without_alt(keys).split())
     return told()
 
 

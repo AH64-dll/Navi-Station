@@ -88,6 +88,9 @@ class Release(NamedTuple):
     def __str__(self) -> str:
         return f"{self.version} ({self.commit[:7]})"
 
+    def archive(self) -> Path:
+        return CACHE / f"t3os-{self.version}-{self.commit}.tar.gz"
+
 
 def parse_version(text: str) -> Optional[Release]:
     """The VERSION file of a release. Agents read what is in it, so nothing else may pass."""
@@ -131,12 +134,25 @@ def tarball(path: Path) -> Copy:
     return Copy(parse_version(read("VERSION") or ""), read)
 
 
+def prune_guides(newest: Release, *, keep_older: bool) -> None:
+    """Without the newest guide, keep older guides but never a withdrawn one."""
+    for old in CACHE.glob("t3os-*.tar.gz"):
+        if old == newest.archive():
+            continue
+        if keep_older:
+            release = tarball(old).release
+            if not release or number(release.version) < number(newest.version):
+                continue
+        with contextlib.suppress(OSError):  # gone, or a cache that cannot be written
+            old.unlink()
+
+
 def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
     """The best copy we can get, and a note when it is not the newest release."""
     installed = folder(GUIDE)
     note = "GitHub did not answer, so this may be old. "
     if newest:
-        path = CACHE / f"t3os-{newest.version}-{newest.commit}.tar.gz"
+        path = newest.archive()
         current = installed if installed.release == newest else tarball(path)
         if current.release != newest:
             CACHE.mkdir(parents=True, exist_ok=True)
@@ -150,14 +166,7 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
                 part.unlink()
                 note = (f"The file of release {newest.version} did not download. " if status != 200 else
                         f"The file of release {newest.version} does not match its VERSION, so it was not used. ")
-        for old in CACHE.glob("t3os-*.tar.gz"):
-            if old == path:
-                continue
-            # If the download failed, keep older guides but never a withdrawn one.
-            release = tarball(old).release
-            if current.release == newest or (release and number(release.version) >= number(newest.version)):
-                with contextlib.suppress(OSError):  # gone, or a cache that cannot be written
-                    old.unlink()
+        prune_guides(newest, keep_older=current.release != newest)
         if current.release == newest:
             return current, ""
     saved = [copy for copy in map(tarball, CACHE.glob("t3os-*.tar.gz")) if copy.release]
@@ -245,6 +254,12 @@ def info(_: argparse.Namespace) -> None:
         updates = [e for e in entries if e.get("kind") == "updated"]
         since = f"{len(updates)} updates, the last on {str(updates[-1].get('time'))[:10]}" if updates else "no updates"
         print(f"Installed: {str(first.get('time') or 'unknown date')[:10]}, from {label(first)}. Since then: {since}.")
+        for entry in entries[1:]:
+            if entry.get("kind") == "updated":
+                print(f"  Updated to {label(entry)} on {str(entry.get('time'))[:10]}.")
+            elif entry.get("kind") == "update-stopped":
+                # Without the reason: it can have private text, and people post this output.
+                print(f"  Update to {label(entry.get('target') or {})} stopped on {str(entry.get('time'))[:10]}.")
     else:
         now = {}
         print(f"t3os: unknown version. There is no record in {HISTORY}.")
@@ -338,13 +353,15 @@ def masker() -> Callable[[str], str]:
 
 
 def failed_checks() -> List[str]:
-    """Names of the checks that fail now, never their details."""
+    """Names of the checks that fail now, never their details. `doctor.run` when the doctor gave no result."""
     try:
         out = subprocess.run([str(DOCTOR), "--json"], capture_output=True, text=True, timeout=90).stdout
         [host] = json.loads(out)
-        return sorted(name for name, check in host["checks"].items() if check["status"] == "FAIL")[:20]
+        if "error" not in host:
+            return sorted(name for name, check in host["checks"].items() if check["status"] == "FAIL")[:20]
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
-        return []
+        pass
+    return ["doctor.run"]
 
 
 def read_drafts() -> List[dict]:
@@ -447,6 +464,7 @@ checks, before they said yes?
 def draft_report(args: argparse.Namespace) -> None:
     clean = masker()
     if args.actual == "-":
+        sys.stdin.reconfigure(errors="replace")  # `tail -c` can cut a log in the middle of a character
         args.actual = sys.stdin.read()
     texts = {name: clean(tidy(getattr(args, name))) for name in LIMITS}
     for name, value in texts.items():
@@ -562,13 +580,16 @@ def update(args: argparse.Namespace) -> None:
         newest = newest_release()
         if not newest:
             raise Stop("GitHub did not answer, so there is no release to update to. Nothing was recorded.")
+        if args.text is not None and args.text != newest.commit:
+            raise Stop(f"The newest release is {newest.version} ({newest.commit}). Its commit differs from NEW. "
+                       "Nothing was recorded. Run t3os update again and review the changes.")
         if newest.commit == now.get("commit"):
             raise Stop(f"This PC already runs {newest}. Nothing was recorded.")
         if number(newest.version) < number(now.get("version")):
             raise Stop(f"{newest} is older than this PC. Nothing was recorded.")
         line.update(kind="update-started", target=newest._asdict())
     elif not start:
-        raise Stop("No update is open. Run this first: t3os update start")
+        raise Stop("No update is open. Run t3os update and follow the instructions.")
     elif args.action == "stopped":
         if not args.text:
             raise Stop('Say what is done, what is left, and why: t3os update stopped "<text>"')
@@ -579,6 +600,8 @@ def update(args: argparse.Namespace) -> None:
     if args.action != "start":  # an agent can die in the middle, and then the next session must hear about it
         notice_state(told=time.time())
     print(f"{test_note()}Recorded: {line['kind']}. This PC runs {label(line)}.")
+    if args.action == "start":
+        print(f"Update target: {newest.version} ({newest.commit}).")
 
 
 def done_line(now: dict, start: dict) -> dict:
@@ -604,9 +627,10 @@ def show_update(entries: List[dict]) -> None:
     print(f"{test_note()}This PC runs {label(now)}. {compare(now, newest).replace('See what changed: t3os update', '').strip()}")
     if start:
         print(f"UNFINISHED UPDATE to {label(start.get('target') or {})}, started {start.get('time')} by {start.get('by')}.")
-    if newest and newest.commit == now.get("commit") and not start:
-        return
-    if newest and number(newest.version) < number(now.get("version")):
+    if newest and ((newest.commit == now.get("commit") and not start)
+                   or number(newest.version) < number(now.get("version"))):
+        # A release can have been withdrawn even when there is nothing to install.
+        prune_guides(newest, keep_older=True)
         return
     copy, note = newest_copy(newest)
     text = copy.read("UPDATING.md")
@@ -659,7 +683,7 @@ def notice(entries: List[dict]) -> None:
     state = notice_state()
     if not recent(state.get("asked")):
         # Saved before the request, so an outage costs one wait a day, in one session.
-        notice_state(asked=time.time())
+        state = notice_state(asked=time.time(), newest=None)
         newest = newest_release()
         if newest:
             state = notice_state(newest=list(newest))
@@ -716,7 +740,8 @@ def parse(argv: List[str]) -> argparse.Namespace:
     sub = verbs.add_parser("update", help="what a newer release changes, and the record of an update")
     sub.add_argument("action", nargs="?", default="show", choices=("show", "told", "start", "done", "stopped", "declined"),
                      help="record a step. `told`: your user knows about the release. `done` reads JSON on stdin. Without one: show the changes and the instructions")
-    sub.add_argument("text", nargs="?", default="", help="the reason for `stopped`, the version for `declined`")
+    sub.add_argument("text", nargs="?",
+                     help="the full NEW commit for `start`, the reason for `stopped`, the version for `declined`")
     sub.add_argument("--notice", action="store_true", help=argparse.SUPPRESS)
     sub.set_defaults(run=update)
     verbs.add_parser("doctor", help="check this PC. Changes nothing")

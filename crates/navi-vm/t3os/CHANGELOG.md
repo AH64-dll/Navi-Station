@@ -19,6 +19,274 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.0.8
+
+A small release that uses less CPU and memory. Screenshots, the cleanup of agent screens and
+idle agents all cost less now, and agents look at the limits of their own job before a large
+build. 14 of the 17 changes come from the community. Thank you!
+
+### On a box you already have
+
+**agent-notes: agents check the limits of their job, and background jobs keep their variables**
+- Why: a build can run out of memory while the PC still has free RAM, because its job has a limit of
+  its own. The notes now say how to see it. And systemd replaced `${VAR}` in a `bash -c '...'`
+  command before Bash saw it, so a background job got an empty value
+- Do: install `/etc/t3os/AGENTS.md`, then run `sudo t3os-desktop-setup` to give Codex the new text
+- Restarts: nothing (only new agent sessions read it)
+- Check: `grep -c -e 'EffectiveMemoryMax' -e '--expand-environment=no' /etc/t3os/AGENTS.md /etc/codex/managed_config.toml`
+  prints a number above 0 for both files
+
+**desktop-tools: a screenshot takes less than half the CPU time, and idle agents use less memory**
+- Why: the strongest PNG compression took more time than the rest of the screenshot. And the
+  desktop server of each agent, which stays open, used 1.4 MB for a library that it does not need
+- Do: install `/usr/local/lib/t3os/desktop_mcp.py`
+- Restarts: nothing (only new agent sessions pick up the change)
+- Check: `grep -c -e 'png:compression-level=1' -e 'os.urandom(4)' /usr/local/lib/t3os/desktop_mcp.py`
+  prints `2`
+
+**screen-cleanup: closing an agent's screen takes less CPU time**
+- Why: it split up the environment of every process of the user, many times in a row
+- Do: install `/usr/local/bin/t3os-space`. When no agent uses a screen, run
+  `systemctl --user restart t3os-spaced`
+- Restarts: the screen service, which closes every agent screen and its apps. It works without the
+  restart too, but then the change counts from the next start
+- Check: `grep -c 'envs: dict\[int, bytes\]' /usr/local/bin/t3os-space` prints `1`
+
+**t3os-command: withdrawn guides go away, and `t3os feedback` tells more**
+- Why: `t3os update` left the guide of a withdrawn release in the cache when there was nothing to
+  install. A report said "Failed checks: none" when the doctor did not run. And a log that was cut in
+  the middle of a character stopped the report
+- Do: install `/usr/local/bin/t3os`
+- Restarts: nothing
+- Check: `grep -c 'def prune_guides' /usr/local/bin/t3os` prints `1`
+
+**doctor: four wrong results less**
+- Why: it read example settings in the instructions of Codex as real ones. It called a dev server in
+  tmux or screen an orphan. It did not know a lid setting with a hyphen, such as
+  `suspend-then-hibernate`. And a shared result could show the real host name behind an SSH alias
+- Do: install `/usr/local/bin/t3os-doctor`
+- Restarts: nothing
+- Check: `grep -c 'tmux|SCREEN' /usr/local/bin/t3os-doctor` prints `1`
+
+**nvidia: a graphics card can stay on Linux 7.3**
+- Why: the old advice was to go back to Linux 7.0
+- Do: nothing by yourself. Tell the user that `t3os guide catches` has new steps. Nobody has tested
+  them with a real card
+- Only when: `lspci -nn | grep -i nvidia` prints a line
+- Restarts: nothing
+- Check: nothing
+
+### New installs only
+
+- **Your name** can have an emoji in it. It stopped the install before.
+- **`stick/build.sh`** checks the Ubuntu image about 4 times faster on Linux.
+- **`stick/github.sh`** no longer tries to add a signing key that GitHub already has.
+
+## v0.0.7
+
+An agent now keeps its screen, with Chrome and its logins, when T3 Code stops it and starts it
+again. A broken hardware watchdog can no longer restart a PC forever, and more laptops get
+Wi-Fi at the first start. Most of the 49 changes come from the community again. Thank you!
+
+### On a box you already have
+
+**services-stay-off: `t3os-desktop-setup` does not turn disabled services on again**
+- Why: an update runs it, and it turned the screen, the panel and `t3os-spaced` on again when the
+  user had disabled them
+- Do: install `/usr/local/sbin/t3os-desktop-setup` and `/usr/local/sbin/t3os-firstboot`. Do this
+  item first, because the next one runs `t3os-desktop-setup`. Do not run `t3os-firstboot`
+- Restarts: nothing
+- Check: `grep -c -e '--enable-services' /usr/local/sbin/t3os-desktop-setup /usr/local/sbin/t3os-firstboot`
+  prints `1` for both files
+
+**keep-screens: an agent keeps its screen when T3 Code starts it again**
+- Why: T3 Code ends an agent after Stop, and 2 minutes after its last answer. Its screen closed
+  with it, with every app and a login that the user had just done. Now the screen waits 30 minutes
+  for its session, and at most 3 screens wait. Also: apps that start in the background stay open, a
+  viewer no longer changes the size of the screen, and an agent does not get a screen number that
+  another program uses
+- Do: install `/usr/local/bin/t3os-space`, `/etc/systemd/user/t3os-spaced.service` and
+  `/etc/t3os/AGENTS.md`, and do the item `desktop-tools` too. Run `sudo t3os-desktop-setup` to give
+  Codex the new text. When no agent uses a screen, run `systemctl --user daemon-reload` and
+  `systemctl --user restart t3os-spaced`. Tell the user that a login on an agent screen now stays
+  for up to 30 minutes after the session ends
+- Restarts: the screen service, which closes every agent screen and its apps
+- Check: `grep -c 'def take_back' /usr/local/bin/t3os-space` prints `1`
+
+**desktop-tools: eight fixes in the tools for agent screens**
+- Why: after text with a letter such as `é`, the next text went into the old field, not the one
+  that was clicked. `key` sent F1 to F12 with Alt. `type_text` lost line breaks. `drag` did not
+  drop on web pages. The first `screen_info` failed on a busy PC. One window with a strange title
+  hid all others. A screenshot could show a screen that was already replaced. And no app opened
+  after the folder of the session was deleted
+- Do: install `/usr/local/lib/t3os/desktop_mcp.py` and the new file
+  `/usr/local/lib/t3os/wait_button.py`. Without the second one, every click fails
+- Restarts: nothing (only new agent sessions pick up the change)
+- Check: `grep -c 'wait_button.py' /usr/local/lib/t3os/desktop_mcp.py` prints `1`, and
+  `ls /usr/local/lib/t3os/wait_button.py` shows the file
+
+**links: links that programs open stay on the agent's screen**
+- Why: `xdg-open` used the Chrome entry from Google's package. So a link opened on another screen,
+  or stopped at a licence dialog
+- Do: install `/usr/local/share/applications/com.google.Chrome.desktop`
+- Restarts: nothing
+- Check: `grep -c '^Exec=google-chrome ' /usr/local/share/applications/com.google.Chrome.desktop`
+  prints `1`
+
+**watchdog-loop: a broken hardware watchdog no longer restarts the PC again and again**
+- Why: t3os loads the driver of the hardware watchdog, which restarts a PC that hangs. On some PCs,
+  such as the Lenovo IdeaPad S145 (AMD Ryzen 5 3500U), it restarts the PC after 2 seconds, at every
+  start. Now t3os stops after one bad start and tries again after 30 days. It also does not load the
+  driver in rescue mode or during first boot. For a PC that is in the loop now, see "Known catches"
+  in the README
+- Do: install `/etc/systemd/system/hw-watchdog-load.service`, then run
+  `sudo systemctl daemon-reload`. Run `sudo systemctl reenable hw-watchdog-load.service` only when
+  `systemctl is-enabled hw-watchdog-load.service` prints `enabled`. If it prints `disabled`, somebody
+  turned it off: leave it off
+- Restarts: nothing. The new service counts from the next start
+- Check: `ls -d /etc/systemd/system/*.wants/hw-watchdog-load.service` prints one line, with
+  `multi-user.target.wants`, or no line on a PC where it is off
+
+**wifi: blocked Wi-Fi connects, and a typo does not replace settings that work**
+- Why: some laptops start with Wi-Fi blocked (rfkill), and then it never connected. And a mistake
+  in `/etc/t3os/wifi.yaml` replaced the working settings at the next start
+- Do: install `/usr/local/sbin/t3os-wifi`
+- Only when: `/etc/t3os/wifi.yaml` exists. A block with rfkill no longer stays after a restart. If
+  the user keeps Wi-Fi off that way, turn it off as "Known catches" in the README says for the
+  MediaTek card, with Ethernet connected
+- Restarts: nothing. It runs at the next start
+- Check: `grep -c 'netplan generate --root-dir' /usr/local/sbin/t3os-wifi` prints `1`
+
+**apple-ssd: the SSD of 2015 MacBook Pros no longer turns read-only**
+- Why: large writes fail on this Apple SSD since Linux 6.17
+- Do: install `/etc/udev/rules.d/90-t3os-apple-ssd.rules`. Write a restart under `pending`
+- Only when: `lspci -d 144d:a801` prints a line
+- Restarts: nothing now. The rule counts from the next start
+- Check: after the restart, `cat /sys/block/sda/queue/max_sectors_kb` prints `1280` (`sda` is the SSD)
+
+**t3box: first boot does not run again on a PC from before 0.0.1**
+- Why: these builds have the file `/var/lib/t3box/done`, and the new unit did not know it. So first
+  boot ran again on a PC that was in use
+- Do: install `/etc/systemd/system/t3os-firstboot.service` and
+  `/etc/systemd/system/chrony-wait.service.d/90-t3os.conf`, then run `sudo systemctl daemon-reload`
+- Only when: `/var/lib/t3box/done` exists
+- Restarts: nothing
+- Check: `systemctl cat t3os-firstboot chrony-wait | grep -c '/var/lib/t3box/done'` prints `2`
+
+**t3os-command: safer updates, and a list of them**
+- Why: `t3os update start` could record another release than the one that was checked, when a new
+  one came out in between. A release that was taken back was still announced when GitHub did not
+  answer. And `t3os info` now lists each update
+- Do: install `/usr/local/bin/t3os`
+- Restarts: nothing
+- Check: `grep -c 'Update target' /usr/local/bin/t3os` prints `1`
+
+**doctor: new warnings, fewer wrong ones, and it starts no other program**
+- Why: it started any program that the settings of Claude Code named as the desktop server. It now
+  warns when the clock is not synchronized, when a tool for the screens is missing and when the PC
+  has no hardware watchdog. Reports hide the MAC address in the name of a network adapter. And
+  several checks gave a wrong result, for example when it ran in a project with a file `types.py`
+- Do: install `/usr/local/bin/t3os-doctor`
+- Restarts: nothing
+- Check: `t3os doctor` shows no new problem for `screen.desktop-mcp`. If it says that Claude Code or
+  Codex must start the desktop server with `/usr/bin/python3`, correct the command in
+  `~/.claude.json` or `~/.codex/config.toml`. `no hardware watchdog found` is normal in a virtual
+  machine
+
+**wallpaper: a new wallpaper replaces the old one, also when its file is older**
+- Why: after `mv` or `cp -p`, an older picture in `~/.config/t3os/wallpaper.png` did not show
+- Do: install `/usr/local/lib/t3os/panel`
+- Restarts: nothing. Each new screen uses it, and the main screen after its next start
+- Check: `grep -c 'touch -r' /usr/local/lib/t3os/panel` prints `2`
+
+### New installs only
+
+- **Names and passwords:** a login name such as `null` or `true` works, and so does a Wi-Fi password
+  with an emoji.
+- **Chromium for Playwright:** when its download fails, setup tries again and says that something is
+  missing. It said "ready" before.
+- **The ready screen** stays green when the PC's name has the word "incomplete" in it.
+- **`wait.sh`** waits for the right PC when several are set up from one stick.
+- **`desktop.sh`** no longer breaks the settings of Codex when the header of the desktop table has a
+  comment.
+
+## v0.0.6
+
+Most of this release comes from people who tried t3os and sent fixes. Agents no longer get in
+each other's way: windows, Chrome pages, tmux sessions and shared ports stay with the agent
+that they belong to. Typed text keeps letters such as `é`, the red screen of a failed install
+shows the real error, and the network works in Hyper-V.
+
+### On a box you already have
+
+**own-screens: an agent never gets the windows, the Chrome page or the port of another one**
+- Why: screens use the numbers `:101` to `:140` again and again. The shells of the last agent
+  could still use a number, so its apps opened on the screen of the next one. Chrome from a
+  command opened on the screen where Chrome ran first. When several screens opened or closed at
+  once, some were not shared on the tailnet, or stayed shared. And the end of one screen also
+  stopped agents that this agent had started, and the tmux sessions of everybody
+- Do: install `/usr/local/bin/t3os-space`, `/usr/local/bin/google-chrome` and
+  `/usr/local/share/applications/t3os-chrome.desktop`. When no agent uses a screen, run
+  `systemctl --user restart t3os-spaced`. Tell the user that Chrome from a command no longer has
+  the sign-ins from the main screen: each agent screen has its own profile, as with `open_url`
+- Restarts: the screen service, which closes every agent screen and its apps
+- Check: `grep -c 'def listens' /usr/local/bin/t3os-space` and
+  `grep -c 'cache/t3os/spaces' /usr/local/bin/google-chrome` both print `1`
+
+**desktop-tools: five fixes in the tools for agent screens**
+- Why: `type_text` lost letters such as `é` at random and still answered `ok`. `key` answered
+  `ok` for names that it does not know, such as `Enter`. `windows` gave a position that was too
+  low by the title bar. `screen_info` gave a tailnet address that nobody could open when
+  Tailscale did not share the screen, and named a shared screen (`T3OS_DISPLAY`) that did not run
+- Do: install `/usr/local/lib/t3os/desktop_mcp.py`
+- Restarts: nothing (only new agent sessions pick up the change)
+- Check: `grep -cE 'def (type_with_spare_keys|shared_on_tailnet|check_screen)' /usr/local/lib/t3os/desktop_mcp.py`
+  prints `3`
+
+**web-pages: agents test web pages in a headless browser**
+- Why: agents opened plain web pages with the desktop tools, which is slower. They still use the
+  screen for a login, or when the user wants to watch
+- Do: install `/etc/t3os/AGENTS.md`, then run `sudo t3os-desktop-setup` to give Codex the new text
+- Restarts: nothing (only new agent sessions read it)
+- Check: `grep -c 'headless Chrome' /etc/t3os/AGENTS.md /etc/codex/managed_config.toml` prints a
+  number above 0 for both files
+
+**go-cargo-path: programs from `go install` and `cargo install` are found**
+- Why: `~/go/bin` and `~/.cargo/bin` were not in PATH, so a program that installed fine
+  was "command not found". Do not run `t3os-firstboot` again for this
+- Do: as the user, run
+  `sed -i '/^export PATH="\$HOME\/\.local\/bin:\$HOME\/\.local\/share\/vite-plus\/bin:/s|\$HOME/\.local/bin:|&$HOME/.cargo/bin:$HOME/go/bin:|' ~/.bashrc`
+- Only when: `grep -c '^export PATH=.*HOME/.cargo/bin.*HOME/go/bin' ~/.bashrc` prints `0`. If
+  the user changed the PATH line, add what is missing by hand
+- Restarts: nothing. New shells and new SSH sessions have it
+- Check: `bash -lc 'echo "$PATH"'` shows `/.cargo/bin` and `/go/bin`
+
+**doctor-checks: the doctor looks at the VNC password and at Codex, and hides more names**
+- Why: it said that you can watch the screen when the VNC password was missing. A Codex entry for
+  the desktop tools that was disabled or broken passed as long as Claude Code worked. And a report
+  could still have the user name and the project name in the name of a Claude Code folder
+- Do: install `/usr/local/bin/t3os-doctor`
+- Restarts: nothing
+- Check: `t3os doctor` shows no new problem for `screen.vnc` and `screen.desktop-mcp`. If
+  `desktop-mcp` names Codex, correct `[mcp_servers.desktop]` in `~/.codex/config.toml`
+
+**guide-withdrawn: `t3os guide` never shows advice from a withdrawn release**
+- Why: with no network, or after a failed download, it could show the guide of a release that was
+  taken back
+- Do: install `/usr/local/bin/t3os`
+- Restarts: nothing
+- Check: `grep -c 'never a withdrawn one' /usr/local/bin/t3os` prints `1`
+
+### New installs only
+
+- **The red screen shows the real error:** when Ubuntu's installer itself breaks, the screen no
+  longer says "No error text".
+- **Hyper-V:** the network works there, because t3os also uses network cards with names such as
+  `eth0`.
+- **`wait.sh` and `find.sh`:** `wait.sh` no longer loses the first answer of the PC, and `find.sh`
+  finds a PC over Tailscale when the setup computer has no other network.
+- **A link as package layer:** `build.sh` puts the file on the installer, not the link.
+
 ## v0.0.5
 
 Two fixes from a security review. SSH keeps passwords off even when another settings

@@ -5,8 +5,13 @@ from pathlib import Path
 import subprocess
 import tarfile
 
-commit = "64f8339fbc3339f6f07db2ece8818860bf2983a2"
-tree = "bd8fbb27e2c6b30fe23cd22bffb0b739b2fcfe58"
+# Current pinned upstream T3 OS release: v0.0.8 (MIT License)
+# Previous baseline (Acer reference): 64f8339fbc3339f6f07db2ece8818860bf2983a2 / tree bd8fbb27e2c6b30fe23cd22bffb0b739b2fcfe58
+version_tag = "v0.0.8"
+commit = "d40d76f0d684dceb67251a382da00bfffab57d78"
+tree = "87d7134f41cdeb4455163f96a7bb384e512c36e9"
+previous_commit = "64f8339fbc3339f6f07db2ece8818860bf2983a2"
+previous_tree = "bd8fbb27e2c6b30fe23cd22bffb0b739b2fcfe58"
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("destination", type=Path)

@@ -99,12 +99,12 @@ No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a
 
 ## Status and limits
 
-**This is Alpha Release 0.0.5.** It is early, and things will break.
+**This is Alpha Release 0.0.8.** It is early, and things will break.
 
-Checked on 2026-12-24.
+Checked on 2026-12-26.
 
 **Tested:** the full install test passes in virtual machines (smallest: 8 GB of RAM and
-a 64 GB disk). 0.0.5 has no real PC install yet. 0.0.2 was installed on one real PC by
+a 64 GB disk). 0.0.2 was installed on one real PC by
 an early tester, and several more installs have finished since then. 0.0.1 was installed over Wi-Fi on a Minisforum mini PC (AMD Ryzen 7 255); its first
 start took 10 minutes with no failed steps. Three more mini PCs (AMD Ryzen, Intel Core
 Ultra) and two servers run versions from before 0.0.1.
@@ -178,16 +178,38 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   [fix](https://git.kernel.org/pub/scm/linux/kernel/git/next/linux-next.git/commit/?id=c7d0d7e84aacfff260a0a92c9b2c0b792316ab6d)
   is not in any release. An update does not help yet.
 
+### The PC restarts again and again, a few seconds after Linux starts
+
+- **You see:** this on 0.0.6 or older, also in rescue mode. We know it from a Lenovo IdeaPad
+  S145 (AMD Ryzen 5 3500U). Its hardware watchdog, which restarts a PC that hangs, is broken.
+- **Check:** connect a screen and a keyboard. After a failed start, the GRUB menu stays for 30
+  seconds. Press `e`, add a space and `module_blacklist=sp5100_tco,iTCO_wdt` to the end of the
+  line that starts with `linux`, and press Ctrl+X. If the PC now stays on, it is this problem.
+- **Do:** that was only for one start. Before the next restart, connect with SSH from your
+  computer, because the PC's own screen has no password login. Run
+  `sudo systemctl disable hw-watchdog-load.service`. Setup also restarts the PC at its end.
+- **Open:** newer releases stop by themselves after one bad start. We do not know yet why this
+  watchdog fails.
+
 ### NVIDIA graphics cards have no driver
 
-- **You see:** programs cannot use the card. After you install the driver,
+- **You see:** programs cannot use the card. After you install only the driver,
   `modinfo nvidia` still says `Module nvidia not found`.
 - **Check:** `lspci -nn | grep -i nvidia` prints a line, and `uname -r` starts with 7.3.
-- **Do:** run `sudo apt-get install -y nvidia-driver-620-open`, and then
-  [use Linux 7.0](#use-linux-70-instead-of-73). The driver builds only for that kernel.
-- **Open:** the driver needs the headers of Linux 7.3. They need `libssl4`, which Ubuntu
-  26.04 does not have. Nobody has tested this with a real card, or with Secure Boot on.
-  Ubuntu can then ask you to confirm a key on the PC's own screen.
+- **Do:** install the driver together with Ubuntu's ready-made modules for Linux 7.0 and 7.3:
+
+  ```sh
+  sudo apt-get update
+  sudo apt-get install -y linux-modules-nvidia-620-open-generic linux-modules-nvidia-620-open-generic-hwe-26.04-edge nvidia-driver-620-open && sudo reboot
+  ```
+
+  This driver is for GTX 16, RTX 20 and newer cards. For GTX 750, GTX 9 and GTX 10 cards,
+  write `580` in place of `620-open` in all three package names.
+
+  An automatic update can bring a kernel before its modules. Run this again, and if
+  `modinfo nvidia` still fails, try later. Until then,
+  [use Linux 7.0](#use-linux-70-instead-of-73).
+- **Open:** nobody has tested this with a real card, or with Secure Boot on.
 
 ### Some Broadcom Wi-Fi cards have no driver
 
@@ -197,7 +219,7 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   line with `Kernel driver in use`.
 - **Do:** use Ethernet. Or run `sudo apt-get install -y broadcom-sta-dkms`, and then
   [use Linux 7.0](#use-linux-70-instead-of-73).
-- **Open:** the same reason as NVIDIA. Nobody has tested this with a real card.
+- **Open:** the driver may not build for Linux 7.3. Nobody has tested this with a real card.
 
 ### A browser does not start inside `bwrap`
 

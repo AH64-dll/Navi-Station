@@ -2,7 +2,10 @@
 import os
 import re
 import shlex
+import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,7 +77,18 @@ PATH=/nonexistent
             Path(tmp, "test").touch()
             Path(tmp, ".cache/t3os-0.0.1-alpha-67b8cca.iso" if built else "image").write_bytes(b"iso")
             args = [expected] if expected else []
-            result = subprocess.run(["bash", "-c", mocks + script, "flash", disk, *args],
+            # Non-interactive bash cannot trap signals that were ignored on entry
+            # (such as SIGHUP under nohup or agent runners), so restore default
+            # handlers before execing bash without fork/preexec_fn.
+            bash = shutil.which("bash") or "bash"
+            cmd = [
+                sys.executable, "-S", "-c",
+                "import os, signal, sys;"
+                " [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)];"
+                " os.execvp(sys.argv[1], sys.argv[1:])",
+                bash, "-c", mocks + script, "flash", disk, *args,
+            ]
+            result = subprocess.run(cmd,
                                     cwd=tmp, env={"scenario": scenario, "system": system, "ISO": "" if built else "image"},
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                     start_new_session=True)
@@ -112,6 +126,15 @@ PATH=/nonexistent
                 with self.subTest(system=system, case=case):
                     self.assertNotEqual(self.flash(case, system=system).returncode, 0)
 
+    def test_a_hup_stop_works_when_the_runner_ignores_sighup(self):
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        try:
+            for system in ("Linux", "Darwin"):
+                with self.subTest(system=system):
+                    self.assertNotEqual(self.flash("HUP", system=system).returncode, 0)
+        finally:
+            signal.signal(signal.SIGHUP, previous)
+
     def test_a_closed_terminal_stops_the_write(self):  # even when dd gets no signal
         text = (STICK / "flash.sh").read_text()
         progress = text[text.index("progress() {"):text.index("\n}\n", text.index("progress() {")) + 3]
@@ -147,6 +170,37 @@ PATH=/nonexistent
 
 
 class NetworkTests(unittest.TestCase):
+    def test_bad_wifi_never_reaches_netplan_at_boot(self):
+        script = (STICK / "root/usr/local/sbin/t3os-wifi").read_text()
+        script = script.replace("/sys/class/", "./").replace("/etc/t3os/", "./")
+        script = script.replace("file=/etc/netplan/", "file=./")
+        mocks = r"""
+udevadm() { :; }
+netplan() {
+    echo "$1"
+    if [ "$1" = generate ]; then
+        [ "$2" = --root-dir ] && grep -q 'long enough' "$3/etc/netplan/61-t3os-wifi.yaml"
+    fi
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            def boot(password, success=True):
+                Path(tmp, "wifi.yaml").write_text(
+                    f'      access-points:\n        "Home":\n          password: "{password}"\n')
+                result = subprocess.run(["sh", "-c", mocks + script], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                return result.stdout.splitlines()
+
+            Path(tmp, "net/wlan0").mkdir(parents=True)
+            live = Path(tmp, "61-t3os-wifi.yaml")
+            self.assertEqual(boot("short77", False), ["generate"])
+            self.assertFalse(live.exists())
+            self.assertEqual(boot("long enough"), ["generate", "apply"])
+            good = live.read_text()
+            self.assertEqual(boot("long enough"), [])
+            self.assertEqual(boot("short77", False), ["generate"])
+            self.assertEqual(live.read_text(), good)
+
     def test_filtered_ping_and_prolonged_outage(self):
         script = (STICK / "root/usr/local/sbin/net-watchdog").read_text()
         script = script.replace("/run/net-watchdog.count", "count")
@@ -177,6 +231,52 @@ netplan() { echo "$*"; }
             actions = "".join(check("down") for _ in range(10))
             self.assertEqual(actions.count("apply"), 4)
             self.assertNotIn("reboot", actions)
+
+    def test_wifi_that_is_soft_blocked_gets_unblocked_at_every_boot(self):
+        script = (STICK / "root/usr/local/sbin/t3os-wifi").read_text()
+        for path in ("/sys/class", "/etc/t3os", "file=/etc"):
+            script = script.replace(path, path.replace("/", "./", 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder in ("sys/class/net/wlp2s0", "etc/t3os", "etc/netplan"):
+                Path(tmp, folder).mkdir(parents=True)
+            Path(tmp, "etc/t3os/wifi.yaml").write_text("      access-points: {}\n")
+            radios = {"rfkill0": "wlan", "rfkill1": "wlan", "rfkill2": "bluetooth"}
+            for applied in ("generate\napply\n", ""):  # the second boot changes no file
+                for radio, kind in radios.items():
+                    folder = Path(tmp, "sys/class/rfkill", radio)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "type").write_text(kind + "\n")
+                    (folder / "soft").write_text("1\n")
+                out = subprocess.check_output(["sh", "-c", 'udevadm() { :; }\nnetplan() { echo "$1"; }\n' + script], cwd=tmp, text=True)
+                self.assertEqual(out, applied)
+                soft = [Path(tmp, "sys/class/rfkill", radio, "soft").read_text().strip() for radio in radios]
+                self.assertEqual(soft, ["0", "0", "1"])
+
+
+class HardwareWatchdogTests(unittest.TestCase):
+    def test_a_watchdog_that_restarts_the_pc_is_not_loaded_again(self):
+        unit = (STICK / "root/etc/systemd/system/hw-watchdog-load.service").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            def commands(name):
+                return "".join(f"{line} || exit\n" for line in re.findall(rf"^{name}=-?(.*)$", unit, re.M))
+            script = commands("ExecCondition") + commands("ExecStartPre") + commands("ExecStart")
+            stop = commands("ExecStop").replace("/var/lib/t3os", tmp)
+            for name, code in (("modprobe", "echo loaded"), ("sleep", ":"), ("sync", ":")):
+                Path(tmp, name).write_text(f"#!/bin/sh\n{code}\n")
+                Path(tmp, name).chmod(0o755)
+
+            def start():
+                return subprocess.run(["sh", "-c", script.replace("/var/lib/t3os", tmp)], text=True, stdout=subprocess.PIPE,
+                                      env={"PATH": f"{tmp}:{os.environ['PATH']}"}).stdout
+            self.assertEqual(start(), "loaded\n")
+            self.assertEqual(start(), "")  # the PC restarted before ExecStop
+            note = Path(tmp, "watchdog-try")
+            os.utime(note, (note.stat().st_mtime + 400 * 86400,) * 2)  # written with a wrong clock
+            self.assertEqual(start(), "")
+            os.utime(note, (note.stat().st_mtime - 432 * 86400,) * 2)
+            self.assertEqual(start(), "loaded\n")
+            subprocess.run(["sh", "-c", stop], check=True)
+            self.assertEqual(start(), "loaded\n")
 
 
 class KernelCheckTests(unittest.TestCase):
@@ -248,11 +348,12 @@ class SecretTests(unittest.TestCase):
 
 
 class WaitTests(unittest.TestCase):
-    """wait.sh against a PC that is a list of answers, one for each try."""
+    """One answer per try, and optionally a second PC that always gives the same answer."""
 
-    def wait(self, *answers, args=("box", "-i", "key")):
+    def wait(self, *answers, args=("box", "-i", "key"), second=""):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
+            (tmp / "second").write_text(second)
             for number, answer in enumerate(answers):
                 (tmp / f"answer{number}").write_text(answer)
             mocks = """
@@ -263,6 +364,7 @@ sleep() { ((SECONDS += 200)); }
             (tmp / "ssh").write_text("""#!/bin/bash
 [[ " $* " == *" -i key "* || $NO_KEY ]] || exit 1
 address=${*: -2:1}
+if [[ -s second && $address == "sam@$(sed -n 1p second)" ]]; then sed 1d second; exit; fi
 n=$(cat n 2>/dev/null || echo 0)
 [[ -s answer$n ]] || { echo $((n + 1)) >n; exit 255; }
 [[ $address == "sam@$(sed -n 1p "answer$n")" ]] || exit 255
@@ -270,7 +372,8 @@ echo $((n + 1)) >n
 sed 1d "answer$n"
 """)
             (tmp / "ssh").chmod(0o755)
-            (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n')
+            (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n'
+                                         'sed -n "1s/$/ lan/p" "$TMP/second"\n')
             (tmp / "find.sh").chmod(0o755)
             script = mocks + (STICK / "wait.sh").read_text()
             return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", *args],
@@ -282,7 +385,7 @@ sed 1d "answer$n"
                            "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\n", "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         said = [line.split("min  ")[-1] for line in result.stdout.splitlines()]
-        for text in ("installing packages", "ready: ssh sam@box"):
+        for text in ("first boot pending", "installing packages", "ready: ssh sam@box"):
             self.assertEqual(said.count(text), 1, said)
         self.assertEqual(said[-1], "ready: 192.0.2.9")
 
@@ -292,7 +395,7 @@ sed 1d "answer$n"
                            ("dev tools incomplete (see tools.log): ssh sam@box", 2), ("installing Codex", 2)):
             with self.subTest(step=step):
                 answer = f"192.0.2.5\nbuild-1\nbox\n{step}\nrestarted\n"
-                result = self.wait(answer, answer)
+                result = self.wait(answer)
                 self.assertEqual(result.returncode, code, result.stdout)
                 self.assertIn(step, result.stdout.splitlines()[-2])
                 self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
@@ -300,6 +403,20 @@ sed 1d "answer$n"
     def test_a_pc_can_be_called_t3os(self):
         answer = "192.0.2.5\nbuild-1\nt3os\nready: x\nrestarted\n"
         self.assertEqual(self.wait(answer, answer, args=("t3os", "-i", "key")).returncode, 0)
+
+    def test_a_pc_still_called_t3os_does_not_hide_the_named_pc(self):
+        pending = "192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n"
+        ready = "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n"
+        result = self.wait(*[pending] * 30, second=ready)
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
+
+    def test_an_already_ready_pc_after_a_temporary_name_is_still_skipped(self):
+        new = "192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n"
+        ready = "192.0.2.5\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n"
+        old = "192.0.2.9\nbuild-1\nother\nready: ssh sam@other\nrestarted\n"
+        silent = "192.0.2.5\n"  # Still discovered, but no reply until it has a name.
+        result = self.wait(new, *[silent] * 4, ready, second=old, args=())
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout)
 
     def test_the_name_and_the_ssh_options_can_be_left_out(self):
         for args in ((), ("box",), ("-i", "key"), ("", "-i", "key")):
@@ -358,3 +475,107 @@ tar() { :; }
                 result = subprocess.run(["bash", "-c", script, "desktop", "box"],
                                         env={"screens": screens}, text=True, capture_output=True)
                 self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
+
+    def test_codex_keeps_one_desktop_table(self):
+        writer = (STICK / "desktop.sh").read_text().split("r 'python3 -' <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        old, new = 'command = "/opt/t3os/desktop-mcp/bin/python"\n', 'command = "/usr/bin/python3"\n'
+        for header in ("", "[mcp_servers.desktop]\n", "[mcp_servers.desktop] # desktop\n", "  [mcp_servers.desktop]\n",
+                       '[mcp_servers.desktop] # was command = "/opt/t3os/desktop-mcp/bin/python"\n'):
+            with self.subTest(header=header), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                config.write_text(header and header + "  " + old)
+                for _ in range(2):
+                    subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
+                text = config.read_text()
+                self.assertEqual(text.count("[mcp_servers.desktop]"), 1, text)
+                self.assertEqual(text.count('default_tools_approval_mode = "approve"'), 1, text)
+                self.assertIn(header, text)
+                self.assertIn(("\n  " if header else "\n") + new, text)
+
+
+class GitHubSetupTests(unittest.TestCase):
+    def test_existing_signing_key_is_not_readded_under_pipefail(self):
+        # When `gh api user/ssh_signing_keys` emits more than a pipe buffer, `grep -qF`
+        # closes the pipe after matching the first line and `gh` exits with SIGPIPE (141).
+        # Under `set -o pipefail`, piping directly to `grep -qF` would treat that as a miss.
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, "bin")
+            bin_dir.mkdir()
+            added = Path(tmp, "added")
+            key_body = "AAAAC3NzaC1lZDI1NTE5AAAAITestSigningKeyBody"
+            (bin_dir / "ssh").write_text(
+                "#!/usr/bin/env bash\n"
+                'cmd=${!#}\n'
+                'case "$cmd" in\n'
+                '  hostname) echo box ;;\n'
+                '  *known_hosts*) cat >/dev/null ;;\n'  # an early exit gives `gh api meta` a SIGPIPE
+                '  *"cat ~/.ssh/id_ed25519.pub"*) echo "ssh-ed25519 ' + key_body + ' box@test" ;;\n'
+                '  *"git config --global gpg.format"*) echo "gh: octocat"; echo "successfully authenticated"; echo "signing: ssh key, commits true" ;;\n'
+                '  *) exit 0 ;;\n'
+                'esac\n'
+            )
+            (bin_dir / "gh").write_text(
+                "#!/usr/bin/env bash\n"
+                'case "$1 $2" in\n'
+                '  "auth token") echo token ;;\n'
+                '  "api meta") echo "github.com ssh-ed25519 AAAA" ;;\n'
+                '  "api user/ssh_signing_keys")\n'
+                '    printf "ssh-ed25519 ' + key_body + '\\n"\n'
+                '    python3 -c \'import signal; signal.signal(signal.SIGPIPE, signal.SIG_DFL); print(("ssh-ed25519 " + "A"*100 + "\\n") * 2000)\'\n'
+                '    ;;\n'
+                '  "ssh-key add")\n'
+                '    echo "$*" >> "' + str(added) + '"\n'
+                '    exit 1\n'
+                '    ;;\n'
+                'esac\n'
+            )
+            (bin_dir / "ssh").chmod(0o755)
+            (bin_dir / "gh").chmod(0o755)
+            env = {
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "GIT_NAME": "Octo Cat",
+                "GIT_EMAIL": "octo@example.com",
+                "SIGN": "1",
+            }
+            result = subprocess.run(["bash", str(STICK / "github.sh"), "box"], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(added.exists(), "existing signing key should not be added again")
+
+    def test_missing_signing_key_is_added(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, "bin")
+            bin_dir.mkdir()
+            added = Path(tmp, "added")
+            key_body = "AAAAC3NzaC1lZDI1NTE5AAAAIMissingSigningKeyBody"
+            (bin_dir / "ssh").write_text(
+                "#!/usr/bin/env bash\n"
+                'cmd=${!#}\n'
+                'case "$cmd" in\n'
+                '  hostname) echo box ;;\n'
+                '  *known_hosts*) cat >/dev/null ;;\n'  # an early exit gives `gh api meta` a SIGPIPE
+                '  *"cat ~/.ssh/id_ed25519.pub"*) echo "ssh-ed25519 ' + key_body + ' box@test" ;;\n'
+                '  *"git config --global gpg.format"*) echo "gh: octocat"; echo "successfully authenticated"; echo "signing: ssh key, commits true" ;;\n'
+                '  *) exit 0 ;;\n'
+                'esac\n'
+            )
+            (bin_dir / "gh").write_text(
+                "#!/usr/bin/env bash\n"
+                'case "$1 $2" in\n'
+                '  "auth token") echo token ;;\n'
+                '  "api meta") echo "github.com ssh-ed25519 AAAA" ;;\n'
+                '  "api user/ssh_signing_keys") echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherKey" ;;\n'
+                '  "ssh-key add") echo "$*" >> "' + str(added) + '" ;;\n'
+                'esac\n'
+            )
+            (bin_dir / "ssh").chmod(0o755)
+            (bin_dir / "gh").chmod(0o755)
+            env = {
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "GIT_NAME": "Octo Cat",
+                "GIT_EMAIL": "octo@example.com",
+                "SIGN": "1",
+            }
+            result = subprocess.run(["bash", str(STICK / "github.sh"), "box"], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("--type signing", added.read_text())

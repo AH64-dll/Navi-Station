@@ -71,9 +71,10 @@ name=t3os-$version${release_stage:+-$release_stage}-${commit:0:7}
 [[ $modified == false ]] || name+=-modified
 out=${OUT_ISO:-$cache/$name.iso}
 
-# check_sha 256|512 reads "<hash>  <file>". Fedora has no shasum, older macOS no sha256sum.
+# check_sha 256|512 reads "<hash>  <file>". The coreutils tools are about 4 times faster than
+# shasum, and Fedora has no shasum. The sha256sum of macOS does not know --quiet.
 check_sha() {
-  if command -v shasum >/dev/null; then shasum -a "$1" -c --quiet; else "sha$1sum" -c --quiet; fi
+  if [[ $("sha$1sum" --version 2>/dev/null) == *coreutils* ]]; then "sha$1sum" -c --quiet; else shasum -a "$1" -c --quiet; fi
 }
 
 # download <url> <file> <sha256>: goes on where it stopped, also after a dropped or stuck
@@ -123,12 +124,13 @@ fetch_iso() {
 # one Ubuntu ISO, so it is not for another BASE_ISO. The layer only saves time, so the build
 # goes on when the download fails. A wrong file stops it.
 layer=
+resolve() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 fetch_layer() {
   local hash file=$cache/t3os-packages.squashfs
   if [[ -n ${T3OS_LAYER:-} ]]; then
     [[ $T3OS_LAYER != none ]] || return 0
     [[ -f $T3OS_LAYER && -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
-    layer=$T3OS_LAYER
+    layer=$(resolve "$T3OS_LAYER")
     return
   fi
   [[ -s $here/layer.sha256 && -z ${BASE_ISO:-} ]] || return 0
@@ -141,7 +143,7 @@ fetch_layer() {
       return 0
     }
   fi
-  layer=$file
+  layer=$(resolve "$file")
 }
 if [[ -n ${T3OS_CONFIG:-} ]]; then
   # Parse quotes without running shell commands or expanding $ in SSIDs and hashes.
@@ -304,13 +306,17 @@ python3 - "$here/autoinstall.yaml" "$user" "${T3OS_NAME:-$user}" "$zone" "$hash"
 import json, sys
 path, user, name, zone, hash = sys.argv[1:]
 text = open(path).read()
-for k, v in {"@USER@": user, "@NAME@": json.dumps(name), "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
+# The installer's YAML parser breaks an emoji that is written as two JSON escapes, so
+# escape only what YAML rejects or reads as a space, as for the Wi-Fi names below.
+escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
+realname = json.dumps(name, ensure_ascii=False).translate(escapes)
+for k, v in {"@USER@": json.dumps(user), "@NAME@": realname, "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
     text = text.replace(k, v)
+sys.stdout.reconfigure(encoding="utf-8")
 print(text, end="")
 PY
 
 if [[ -n ${WIFI_SSID:-} ]]; then
-  # JSON strings are valid YAML, so json.dumps quotes the SSID and password.
   # Apple devices type ’ for ', and routers keep it, so list both spellings.
   python3 - "$WIFI_SSID" 3<<<"${WIFI_PASS:?WIFI_PASS_FILE is required with WIFI_SSID}" \
     >"$stage/t3os/wifi.yaml" <<'PY'
@@ -320,10 +326,18 @@ names = dict.fromkeys([ssid, ssid.replace("'", "’"), ssid.replace("’", "'")]
 # A name has at most 32 bytes, and ’ takes three. One name that is too long would
 # make the PC refuse all of its Wi-Fi settings.
 names = [name for name in names if len(name.encode()) <= 32] or sys.exit("build: WIFI_SSID is longer than 32 bytes")
+
+# Netplan rejects JSON surrogate pairs. Keep UTF-8 except where YAML rejects a
+# character or reads it as a space. t3os feedback also reads these strings as JSON.
+escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
+
+def quote(value):
+    return json.dumps(value, ensure_ascii=False).translate(escapes)
+
 print("      access-points:")
 for name in names:
-    print(f"        {json.dumps(name, ensure_ascii=False)}:")
-    print(f"          password: {json.dumps(password)}")
+    print(f"        {quote(name)}:")
+    print(f"          password: {quote(password)}")
 PY
 fi
 # An OAuth secret needs tags and the flags that make its node permanent and

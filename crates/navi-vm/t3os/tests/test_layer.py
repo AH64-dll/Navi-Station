@@ -153,6 +153,27 @@ class LayerTests(unittest.TestCase):
                 self.assertEqual((result.returncode == 0, self.file.exists(), part.exists()), (good, good, False), result.stderr)
         self.assertEqual(starts, [len(body)] * 2)
 
+    def test_a_symlinked_layer_is_resolved_before_the_iso_gets_it(self):
+        layer = self.tmp / "real layer"
+        layer.write_bytes(LAYER)
+        link = self.tmp / "link layer"
+        link.symlink_to(layer)
+        result = self.build(T3OS_LAYER=str(link))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"-map {layer} /casper/ubuntu-server-minimal.ubuntu-server.t3os.squashfs ",
+                      (self.tmp / "xorriso").read_text())
+
+    def test_a_symlinked_cached_layer_is_resolved_before_the_iso_gets_it(self):
+        layer = self.tmp / "real cache layer"
+        layer.write_bytes(LAYER)
+        self.file.symlink_to(layer)
+        self.release()
+        (self.tmp / "xorriso").unlink(missing_ok=True)
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"-map {layer} /casper/ubuntu-server-minimal.ubuntu-server.t3os.squashfs ",
+                      (self.tmp / "xorriso").read_text())
+
     def test_the_iso_gets_the_layer_and_no_kernel(self):
         layer = self.tmp / "my layer"
         layer.write_bytes(LAYER)
@@ -185,6 +206,17 @@ class LayerTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not have the layers", result.stderr)
 
+    def test_wifi_password_uses_yaml_compatible_unicode(self):
+        password = self.tmp / "password"
+        # Netplan rejects surrogate pairs and folds a literal U+0085 into a space.
+        for value, quoted in (("example🦊home", "example🦊home"), ("line\u0085break", r"line\u0085break")):
+            with self.subTest(value=value):
+                password.write_text(value + "\n")
+                result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), WIFI_SSID="Home", WIFI_PASS_FILE=str(password))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                wifi = (self.cache / "stage/t3os/wifi.yaml").read_text()
+                self.assertIn(f'password: "{quoted}"', wifi)
+
     def test_settings_that_the_pc_would_refuse_stop_the_build(self):
         layer = {"T3OS_LAYER": str(self.tmp / "id.pub")}
         for password, good in (("1234567", False), ("12345678", True), ("éééé", True), ("a" * 63, True),
@@ -201,6 +233,22 @@ class LayerTests(unittest.TestCase):
         for zone in ("Mars/Base", "europe/berlin", "Asia"):
             with self.subTest(zone=zone):
                 self.assertIn("there is no time zone", self.build(**layer, T3OS_TIMEZONE=zone).stderr)
+
+    def test_a_login_name_that_yaml_reads_as_another_type_stays_a_string(self):
+        for user in ("tester", "null", "true", "no", "y"):
+            with self.subTest(user=user):
+                self.assertEqual(self.build(T3OS_LAYER=str(self.tmp / "id.pub"), T3OS_USER=user).returncode, 0)
+                text = (self.cache / "stage/autoinstall.yaml").read_text()
+                self.assertIn(f'\n  username: "{user}"\n', text)
+
+    def test_a_full_name_with_an_emoji_stays_readable_for_the_installer(self):
+        # YAML rejects a literal U+0080 and folds a literal U+0085 into a space.
+        for name, quoted in (("Ana 🎉", "Ana 🎉"), ("Ana\u0080\u0085B", r"Ana\u0080\u0085B")):
+            with self.subTest(name=name):
+                result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), T3OS_NAME=name, PYTHONIOENCODING="latin-1")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                text = (self.cache / "stage/autoinstall.yaml").read_text(encoding="utf-8")
+                self.assertIn(f'\n  realname: "{quoted}"\n', text)
 
     def test_says_which_ssh_keys_it_skips(self):
         keys = self.tmp / "keys"
