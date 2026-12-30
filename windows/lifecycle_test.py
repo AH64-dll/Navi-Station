@@ -11,7 +11,8 @@ cmd = [pkg / "navid.exe", "vm"]
 with tempfile.TemporaryDirectory() as d:
     home = Path(d).resolve()
     env = dict(os.environ, NAVI_VM_ROOT=str(home))
-    shutil.copyfile(t3.layer, home / t3.layer.name)
+    if not os.environ.get("NAVI_OS_BASE") and t3.layer.is_file():
+        shutil.copyfile(t3.layer, home / t3.layer.name)
 
     def call(*args, ok=True):
         r = subprocess.run(cmd + list(args), env=env, capture_output=True, timeout=15)

@@ -24,14 +24,49 @@ from pathlib import Path
 ROOT_LV_OFFSET = 2150629376
 ROOT_LV_SIZE = 33281802240
 
-# Systemd units to mask/disable in VM worker/browser profiles (Phase 6)
+# Systemd units to mask/disable in VM worker/browser profiles (Phase 6).
+# Verified against the actual T3 OS / Ubuntu 26.04 wants directories.
 DISABLE_PHYSICAL_UNIT_LINKS = (
+    # Upstream T3 OS physical-machine / hardware / internet-bound units
     "/etc/systemd/system/multi-user.target.wants/t3os-wifi.service",
-    "/etc/systemd/system/multi-user.target.wants/hw-watchdog-load.service",
-    "/etc/systemd/system/multi-user.target.wants/net-watchdog.timer",
     "/etc/systemd/system/multi-user.target.wants/t3os-tailscale.service",
+    "/etc/systemd/system/multi-user.target.wants/tailscaled.service",
     "/etc/systemd/system/multi-user.target.wants/t3os-firstboot.service",
     "/etc/systemd/system/multi-user.target.wants/chrony-wait.service",
+    "/etc/systemd/system/multi-user.target.wants/t3os-kernel-check.service",
+    "/etc/systemd/system/multi-user.target.wants/cpu-performance.service",
+    "/etc/systemd/system/sysinit.target.wants/hw-watchdog-load.service",
+    "/etc/systemd/system/timers.target.wants/net-watchdog.timer",
+    # Offline / VM-unnecessary physical hardware, discovery, telemetry & unmanaged updaters
+    "/etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service",
+    "/etc/systemd/system/multi-user.target.wants/ModemManager.service",
+    "/etc/systemd/system/multi-user.target.wants/wpa_supplicant.service",
+    "/etc/systemd/system/multi-user.target.wants/avahi-daemon.service",
+    "/etc/systemd/system/multi-user.target.wants/thermald.service",
+    "/etc/systemd/system/multi-user.target.wants/open-vm-tools.service",
+    "/etc/systemd/system/multi-user.target.wants/pollinate.service",
+    "/etc/systemd/system/multi-user.target.wants/apport.service",
+    "/etc/systemd/system/multi-user.target.wants/networkd-dispatcher.service",
+    "/etc/systemd/system/multi-user.target.wants/ubuntu-advantage.service",
+    "/etc/systemd/system/multi-user.target.wants/ua-reboot-cmds.service",
+    "/etc/systemd/system/multi-user.target.wants/unattended-upgrades.service",
+    "/etc/systemd/system/sysinit.target.wants/multipathd.service",
+    "/etc/systemd/system/sysinit.target.wants/open-iscsi.service",
+    "/etc/systemd/system/timers.target.wants/apt-daily.timer",
+    "/etc/systemd/system/timers.target.wants/apt-daily-upgrade.timer",
+    "/etc/systemd/system/timers.target.wants/fwupd-refresh.timer",
+    "/etc/systemd/system/timers.target.wants/motd-news.timer",
+    "/etc/systemd/system/timers.target.wants/ua-timer.timer",
+    "/etc/systemd/system/timers.target.wants/update-notifier-download.timer",
+    "/etc/systemd/system/timers.target.wants/update-notifier-motd.timer",
+    "/etc/systemd/system/timers.target.wants/apport-autoreport.timer",
+    # Disable Persistent=true Ubuntu timers that otherwise fire ~40s into disposable boots
+    # (Navi OS coordinates maintenance, TRIM and scrub via navi-maintenance.timer).
+    "/etc/systemd/system/timers.target.wants/man-db.timer",
+    "/etc/systemd/system/timers.target.wants/dpkg-db-backup.timer",
+    "/etc/systemd/system/timers.target.wants/e2scrub_all.timer",
+    "/etc/systemd/system/timers.target.wants/fstrim.timer",
+    "/etc/systemd/system/timers.target.wants/xfs_scrub_all.timer",
 )
 
 

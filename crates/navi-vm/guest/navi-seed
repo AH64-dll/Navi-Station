@@ -39,6 +39,9 @@ for f in cert.pem ca.pem key.pem generation.txt; do
 done
 [[ -f "$MNT/navi-vm" && ! -L "$MNT/navi-vm" ]] || { echo "invalid seed file: navi-vm" >&2; exit 1; }
 install -o root -g naviworker -m 0750 -- "$MNT/navi-vm" "$STAGE/navi-vm"
+if [[ -f "$MNT/navi-os-seed.json" && ! -L "$MNT/navi-os-seed.json" ]]; then
+  install -o root -g naviworker -m 0640 -- "$MNT/navi-os-seed.json" "$STAGE/navi-os-seed.json"
+fi
 chown root:naviworker -- "$STAGE"
 chmod 0750 -- "$STAGE"
 mv -T -- "$STAGE" /run/navi-guest

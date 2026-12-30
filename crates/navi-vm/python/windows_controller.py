@@ -65,7 +65,9 @@ def checks():
     report = dict(available_mib=ram, cpus=cpu, free_bytes=space,
                   whpx=hypervisor, settings=prefs,
                   mini=dict(ready=all(mini.values()), checks=mini, network=False),
-                  t3=dict(ready=False, sealed_base=(ROOT / "base.qcow2").is_file(),
+                  t3=dict(ready=False,
+                          sealed_base=(ROOT / "base.qcow2").is_file() or (ROOT / "navi-os-base.qcow2").is_file(),
+                          navi_os_base=(ROOT / "navi-os-base.qcow2").is_file() or bool(os.environ.get("NAVI_OS_BASE")),
                           storage=space >= 64 * 1024**3,
                           fixture=all((BIN.parent / "t3" / f).is_file()
                                       for f in ("t3_browser.py", "navi-vm-linux")),

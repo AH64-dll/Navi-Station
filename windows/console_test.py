@@ -124,6 +124,9 @@ def pressure():
 
 def idle(seconds=60):
     """Measure the guest while it waits at its login prompt."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
     import guest_usage
     handle = guest_usage.find(pkg / "qemu/qemu-system-x86_64.exe")
     assert handle, "Guest process not found"

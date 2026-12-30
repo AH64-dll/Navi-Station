@@ -7,6 +7,21 @@ use std::fs::{File, OpenOptions};
 const READY: &[u8; 12] = b"NAVI-PORT-1\n";
 
 #[cfg(target_os = "linux")]
+fn virtio_port_present(expected: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir("/sys/class/virtio-ports") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        if let Ok(name) = std::fs::read_to_string(entry.path().join("name")) {
+            if name.trim() == expected {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
 pub fn guest() -> Result<Option<File>> {
     use std::io::Write;
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
@@ -14,6 +29,13 @@ pub fn guest() -> Result<Option<File>> {
     let path = Path::new("/dev/virtio-ports/org.navi.worker");
     let marker = Path::new("/etc/udev/rules.d/91-navi-worker.rules");
     if !marker.try_exists()? {
+        return Ok(None);
+    }
+    // Universal Navi OS images ship 91-navi-worker.rules natively so one image
+    // boots on both Windows WHPX (virtio-serial) and Linux KVM (AF_VSOCK).
+    // Only wait for virtio-serial when the kernel exposed the org.navi.worker
+    // port; otherwise fall through cleanly to AF_VSOCK when /dev/vsock exists.
+    if !virtio_port_present("org.navi.worker") && Path::new("/dev/vsock").try_exists()? {
         return Ok(None);
     }
     for _ in 0..150 {

@@ -121,12 +121,64 @@ def inspect(command, confirm, expected):
     return active
 
 
-def prepare(gen, folder):
+def load_os_config():
+    try:
+        import navi_os_settings
+        return navi_os_settings.load_os_settings(root)
+    except Exception:
+        return {
+            "virtual_machine": {"storage_bus": "ide", "power_policy": "balanced"},
+            "navi_os": {"profile": "worker", "desktop_on_demand": False},
+            "security": {
+                "network_policy": "isolated",
+                "clipboard_enabled": False,
+                "telemetry_enabled": False,
+            },
+        }
+
+
+def resolve_storage_bus(requested=None):
+    bus = requested or load_os_config().get("virtual_machine", {}).get("storage_bus", "ide")
+    if bus not in ("ide", "virtio-blk", "virtio-scsi"):
+        raise ValueError(f"Unsupported storage bus: {bus}")
+    return bus
+
+
+def storage_device_args(bus):
+    if bus == "virtio-blk":
+        return ["-device", "virtio-blk-pci,drive=rootdisk,bootindex=1"]
+    if bus == "virtio-scsi":
+        return [
+            "-device", "virtio-scsi-pci,id=scsi0",
+            "-device", "scsi-hd,bus=scsi0.0,drive=rootdisk,bootindex=1",
+        ]
+    return ["-device", "ide-hd,bus=ide.1,drive=rootdisk,bootindex=1"]
+
+
+def is_acer_backed(image_path):
+    """Return True if the QCOW2 header references /mnt/wsl/acer (or is inside it)."""
+    p = Path(image_path)
+    if "mnt\\wsl\\acer" in str(p).lower() or "mnt/wsl/acer" in str(p).lower():
+        return True
+    try:
+        with p.open("rb") as fh:
+            header = fh.read(65536)
+        return b"mnt/wsl/acer" in header or b"mnt\\wsl\\acer" in header
+    except OSError:
+        return False
+
+
+def prepare(gen, folder, os_seed=None):
     session = folder / "session"
     certificates.issue(session)
     (session / "generation.txt").write_text(gen)
     bootstrap.seed(
-        session / "guest.iso", session / "guest", here / "navi-vm-linux", here, gen
+        session / "guest.iso",
+        session / "guest",
+        here / "navi-vm-linux",
+        here,
+        gen,
+        os_seed=os_seed,
     )
     return session / "guest.iso"
 
@@ -179,6 +231,9 @@ def check_base(graphics, console=False):
         if not base_path.is_file() or base_path.suffix.lower() != ".qcow2":
             raise RuntimeError("NAVI_OS_BASE must point to an existing QCOW2 image")
         return base_path
+    local_navi_os = root / "navi-os-base.qcow2"
+    if local_navi_os.is_file():
+        return local_navi_os.resolve(strict=True)
     selected = layer.with_name("acer-render-v2.qcow2") if graphics else layer
     expected = (
         "4d92420e704b423cb42acb016e6eca8038bb1c7575925766364cbb8a6599931a"
@@ -266,15 +321,30 @@ def lifetime():
         kernel.CloseHandle(job)
 
 
-def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None):
+def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, observer=None, persistent=False, recovery=None, storage_bus=None):
     selected = check_base(graphics, console)
+    standalone_base = not is_acer_backed(selected)
+    os_cfg = load_os_config()
+    bus = resolve_storage_bus(storage_bus)
+    profile = os_cfg.get("navi_os", {}).get("profile", "worker")
     if console and (task or graphics or probe):
         raise ValueError("The T3 console cannot accept worker jobs or graphics probes")
     budget = (128 if diagnostic and not persistent else 768) * 1024**2
     if shutil.disk_usage(root).free < 1024**3 + budget + 128 * 1024**2:
         raise RuntimeError("Not enough scratch space to keep 1 GiB free")
     if not console:
-        prepare(gen, folder)
+        seed_meta = {
+            "navi_os_version": "0.1.0",
+            "profile": profile,
+            "storage_bus": bus,
+            "power_policy": os_cfg.get("virtual_machine", {}).get("power_policy", "balanced"),
+            "network_policy": os_cfg.get("security", {}).get("network_policy", "isolated"),
+            "desktop_on_demand": bool(os_cfg.get("navi_os", {}).get("desktop_on_demand", False)),
+            "clipboard_enabled": bool(os_cfg.get("security", {}).get("clipboard_enabled", False)),
+            "telemetry_enabled": bool(os_cfg.get("security", {}).get("telemetry_enabled", False)),
+            "standalone_base": standalone_base,
+        }
+        prepare(gen, folder, os_seed=seed_meta)
     prefs = tuning.load(root)
     count = os.cpu_count() or 1
     if diagnostic:
@@ -339,9 +409,8 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         "-L",
         q / "share",
         "-drive",
-        f"file={run.name},format=qcow2,if=none,id=rootdisk",
-        "-device",
-        "ide-hd,bus=ide.1,drive=rootdisk,bootindex=1",
+        f"file={run.name},format=qcow2,if=none,id=rootdisk" + (",discard=unmap" if bus != "ide" else ""),
+        *storage_device_args(bus),
     ]
     if console:
         if persistent:
@@ -460,6 +529,9 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 "cpus": cpus,
                 "ceiling_mib": ram,
                 "accelerator": accel,
+                "storage_bus": bus,
+                "navi_os_profile": profile,
+                "standalone_base": standalone_base,
                 "graphics": graphics,
                 "diagnostic": diagnostic,
                 "network": False,
@@ -622,6 +694,9 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
     receipt = {
         "generation": gen,
         "accelerator": accel,
+        "storage_bus": bus,
+        "navi_os_profile": profile,
+        "standalone_base": standalone_base,
         "cpus": cpus,
         "memory_mib": ram,
         "diagnostic": diagnostic,
@@ -677,6 +752,7 @@ def main():
     parser.add_argument("--graphics", action="store_true")
     parser.add_argument("--probe-balloon", action="store_true")
     parser.add_argument("--accel", choices=["whpx", "tcg"], default="whpx")
+    parser.add_argument("--storage-bus", choices=["ide", "virtio-blk", "virtio-scsi"], default=None)
     opts = parser.parse_args()
     if opts.persistent and opts.command != "console" or opts.recovery and not opts.persistent:
         parser.error("Use recovery options only with console --persistent")
@@ -698,7 +774,9 @@ def main():
         print("Verified T3 OS browser result", result["artifact"], sep="\n")
 
 
-def release_base_cache():
+def release_base_cache(selected=None):
+    if selected is not None and not is_acer_backed(selected):
+        return
     import acer
     # WSL can retain several GiB of duplicate disk cache after QEMU exits.
     try:
@@ -739,6 +817,7 @@ def run_fixture(opts, task=None, observer=None):
                 if kind != "fixture":
                     raise ValueError("Expected a queued fixture")
             with tempfile.TemporaryDirectory(dir=root, prefix=f"boot-{generation}-") as tmp:
+                selected_for_cache = check_base(opts.graphics, getattr(opts, "command", None) == "console")
                 result = boot(
                     opts.accel,
                     Path(tmp),
@@ -751,8 +830,9 @@ def run_fixture(opts, task=None, observer=None):
                     observer=observer,
                     persistent=getattr(opts, "persistent", False),
                     recovery=getattr(opts, "recovery", None),
+                    storage_bus=getattr(opts, "storage_bus", None),
                 )
-            release_base_cache()
+            release_base_cache(selected_for_cache)
             if claimed:
                 result["assignment"] = assignments.finish(root, task, "completed")
                 claimed = False

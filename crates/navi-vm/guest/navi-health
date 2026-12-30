@@ -42,6 +42,15 @@ def _unit_state(unit: str) -> str:
 
 def main() -> None:
     profile = _read_text("/etc/navi-os/profile", "worker")
+    seed_meta: dict = {}
+    seed_path = Path("/run/navi-guest/navi-os-seed.json")
+    if seed_path.is_file():
+        try:
+            seed_meta = json.loads(seed_path.read_text(encoding="utf-8"))
+            if isinstance(seed_meta.get("profile"), str) and seed_meta["profile"]:
+                profile = seed_meta["profile"]
+        except (OSError, ValueError):
+            seed_meta = {}
     version = _read_text("/etc/navi-os/VERSION", "0.1.0")
     disk = shutil.disk_usage("/")
     transport = {

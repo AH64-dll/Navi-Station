@@ -41,17 +41,37 @@ with tempfile.TemporaryDirectory(prefix="Navi os-settings ") as tmp:
     cfg["navi_os"]["profile"] = "development"
     cfg["virtual_machine"]["max_ram_gib"] = 12
     cfg["virtual_machine"]["power_policy"] = "performance"
+    cfg["virtual_machine"]["storage_bus"] = "virtio-scsi"
     cfg["updates"]["channel"] = "beta"
     saved = vm("os-settings", "--config", "-", data=json.dumps(cfg).encode())
     assert saved["restart_required"] is True
     assert "navi_os.profile" in saved["restart_required_fields"]
     assert "virtual_machine.max_ram_gib" in saved["restart_required_fields"]
+    assert "virtual_machine.storage_bus" in saved["restart_required_fields"]
 
     # Fresh invocation simulates Station restart and verifies persistence
     reloaded = vm("os-settings")
     assert reloaded["settings"]["navi_os"]["profile"] == "development"
     assert reloaded["settings"]["virtual_machine"]["max_ram_gib"] == 12
+    assert reloaded["settings"]["virtual_machine"]["storage_bus"] == "virtio-scsi"
     assert reloaded["settings"]["updates"]["channel"] == "beta"
+
+    # Verify t3_browser picks up persisted storage_bus and standalone navi-os-base.qcow2
+    import sys
+    sys.path.insert(0, str(package / "t3"))
+    os.environ["NAVI_VM_ROOT"] = tmp
+    import importlib
+    import t3_browser
+    importlib.reload(t3_browser)
+    assert t3_browser.resolve_storage_bus() == "virtio-scsi"
+    assert t3_browser.resolve_storage_bus("virtio-blk") == "virtio-blk"
+    assert any("virtio-scsi-pci" in a for a in t3_browser.storage_device_args("virtio-scsi"))
+    assert any("virtio-blk-pci" in a for a in t3_browser.storage_device_args("virtio-blk"))
+    fake_base = Path(tmp) / "navi-os-base.qcow2"
+    fake_base.write_bytes(b"QFI\xfb" + b"\x00" * 64)
+    assert t3_browser.check_base(False, console=True) == fake_base.resolve()
+    assert t3_browser.is_acer_backed(fake_base) is False
+    fake_base.unlink()
 
     # Invalid update must be rejected without modifying persisted state
     bad = json.loads(json.dumps(reloaded["settings"]))

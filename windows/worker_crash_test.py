@@ -48,11 +48,14 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
     env = {k: v for k, v in os.environ.items() if not k.startswith("NAVI_")}
     env.update(NAVI_VM_ROOT=str(root), NAVI_WINDOWS_HOME=str(root))
+    if os.environ.get("NAVI_OS_BASE"):
+        env["NAVI_OS_BASE"] = os.environ["NAVI_OS_BASE"]
     if model:
         task = vm("enqueue", "--kind", "text", data=b"List the integers from 1 through 200")["id"]
         options = ["--model", model]
     else:
-        shutil.copyfile(t3_browser.layer, root / t3_browser.layer.name)
+        if not env.get("NAVI_OS_BASE") and t3_browser.layer.is_file():
+            shutil.copyfile(t3_browser.layer, root / t3_browser.layer.name)
         task = vm("enqueue", "--kind", "fixture")["id"]
         options = ["--diagnostic"]
     controller = subprocess.Popen(

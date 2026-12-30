@@ -1,6 +1,7 @@
 """Build a per-boot read-only guest seed ISO with a local ISO builder."""
 
 from importlib.util import find_spec
+import json
 import os
 import shutil
 import subprocess
@@ -42,7 +43,7 @@ def _copy(src, dst, mode):
     dst.chmod(mode)
 
 
-def seed(out, guest, binary, scripts, generation):
+def seed(out, guest, binary, scripts, generation, os_seed=None):
     """Create ISO at out, refusing to overwrite an existing path."""
     out, guest, binary, scripts = map(Path, (out, guest, binary, scripts))
     if out.exists():
@@ -56,6 +57,10 @@ def seed(out, guest, binary, scripts, generation):
         gen = stage / "generation.txt"
         gen.write_text(generation, encoding="utf-8")
         gen.chmod(0o444)
+        if os_seed is not None:
+            meta = stage / "navi-os-seed.json"
+            meta.write_text(json.dumps(os_seed, indent=2) + "\n", encoding="utf-8")
+            meta.chmod(0o444)
         return _write_iso(stage, out, "NAVISEED")
 
 
