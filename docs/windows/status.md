@@ -1,12 +1,12 @@
 # Windows migration status
 
-Checked December 28, 2026 on Windows 11 Home build 26200 with 24 GiB RAM, 12 logical processors, Radeon graphics and an RTX 4050. **Pass** means the named check ran on this PC unless it says otherwise. **Blocked** names what is missing. Details and limits are in [the qualification notes](qualification.md).
+Checked December 30, 2026 on Windows 11 Home build 26200 with 24 GiB RAM, 12 logical processors, Radeon graphics and an RTX 4050. **Pass** means the named check ran on this PC unless it says otherwise. **Blocked** names what is missing. Details and limits are in [the qualification notes](qualification.md).
 
 This is a preview. Keep the original Fedora environment.
 
 | Area | Status | Evidence | Not covered |
 |---|---|---|---|
-| Station daemon and interface | Pass | 79 Rust tests, WebView2 scene, settings, UI reconnect, clean restart | Accessibility, IME and multiple displays |
+| Station daemon and interface | Pass | 80 Rust tests, WebView2 scene, settings, UI reconnect, clean restart | Accessibility, IME and multiple displays |
 | Terminals | Pass | Resize, network and long folders, Unicode, interrupt, 512 KiB replay, child cleanup, redirected daemon output | Input methods for other languages |
 | Daemon crash | Pass | Twelve acknowledged edits kept, dead terminal reported, new terminal opened | Power loss |
 | Sandbox | Pass | No host drives, desktop, WSL interop or network. Two profiles stayed separate. Stopping Station closed the private browser | Live websites and sign-in |
@@ -24,12 +24,15 @@ This is a preview. Keep the original Fedora environment.
 | Voice | Partial | Synthetic round trip | Microphone, playback and device changes need a person |
 | Connect | Partial | Loopback interface, setup, token, single instance, and scheduled routines that ran on time, once each, and caught up once after a restart | Telegram, WhatsApp and mail accounts |
 | Migration | Pass on copies | Edit, reopen, exact restore, upgrade and rollback with the real project database | Switching daily use to Windows |
-| Installer | Pass | Install, verify, upgrade from an earlier build, rollback, repair and uninstall | Actual sign-in launch |
+| Navi Setup | Pass in private folders | The real window installed the bundle, linked all three parts, removed and added parts, repaired a damaged file and uninstalled | A real install on a user's account, other PCs, turning on Windows Hypervisor Platform |
+| Navi OS | Pass | Bash jobs, automatic sign-in, internet when allowed, graphics on Radeon and RTX 4050, two saved sessions. See [the review](../NAVI-OS-REVIEW.md) | Intel graphics, long daily use |
+| Agents using virtual machines | Pass | Agents request jobs through their project link. The owner reads and approves them in Jobs. Other projects cannot read them | A live provider choosing to use the tool by itself |
 | Clean-machine build | Pass | Windows and Linux workflows on hosted runners | T3 OS, which needs the Acer image |
 | Signed release | Blocked | Checksums only | Needs a code-signing certificate |
 
 ## Fixed while testing
 
+- The VM settings check stopped working once its script passed the 32 KB command-line limit of Windows. This was found before release.
 - **Mini results could lose characters and still be accepted.** Repeat any earlier Windows Mini job whose exact output matters.
 - T3 OS was stopped when Navi resized it, usually when memory was already low.
 - Mini guests sometimes panicked while booting on a busy PC.
@@ -65,7 +68,7 @@ Windows speech generated a two second phrase in 30 ms and recognized it in 18 ms
 
 Other programs were open, so the two GPUs should not be ranked from these numbers.
 
-Full-size T3 starts, including the browser check and shutdown, took 43 to 44 s with little else open (five in a row). Five more in a row on the current build took 63 s at the median and 79 s at the slowest while other programs were busy. T3 processor use, idle and busy, was not measured. Two attempts were refused because the PC had too little free memory.
+Full-size T3 starts, including the browser check and shutdown, took 43 to 44 s with little else open (five in a row). Five more in a row on the current build took 63 s at the median and 79 s at the slowest while other programs were busy. With 1280 MiB, idle T3 used 21% of one core at the login prompt, and ten starts in a row passed with a median of 37 s. Full-size processor use was not measured. Two attempts were refused because the PC had too little free memory.
 
 ### Compared with Linux
 
@@ -84,5 +87,5 @@ Idle Station used 0.23% of one core and 2.1 MiB of private memory over 60 second
 ## Roll back
 
 1. Choose Quit and stop sessions from the tray menu.
-2. Run `python -I -B $setup rollback` to return to the previous verified build, or `uninstall --confirm` to remove the program. See [the Windows guide](../../windows/README.md) for `$setup`.
+2. Open Navi Setup to uninstall, or use the `rollback` command in [the Windows guide](../../windows/README.md) to return to the previous version.
 3. Profiles and projects stay in place. To undo project edits as well, restore the profile backup made before upgrading.

@@ -47,6 +47,16 @@ The package script respects `CARGO_TARGET_DIR`. A base package includes the shar
 
 Use a new or empty packaging destination. Set `-Version` for a named build or let packaging use the Git revision. The final output includes the SHA-256 of the generated inventory. Record this digest separately. Changes to the packaged files after this step invalidate verification. Run `python -I -B windows/installer_test.py -v` with `NAVI_TEST_PACKAGE` set for a full local installation test. The test redirects the install root and uses temporary folders for shortcut checks. The real package test needs additional scratch storage for a complete copy.
 
+## Build Navi Setup
+
+Add `-Python` with the folder of a python.org installation to `package.ps1`. The package then carries its own copy, and users need no Python. Then build the setup program and test it. The test drives the real window off-screen in private folders. `NAVI_SETUP_PICTURES` keeps a picture of each page.
+
+    python windows/setup/build.py $dest NaviSetup.exe
+    $env:NAVI_TEST_SETUP='NaviSetup.exe'
+    python -B windows/setup_test.py
+
+`NaviSetup.exe` is the program in `windows/setup`, then the package as a ZIP, then a footer with the manifest digest. The window starts `installer.py` from the package for every change. The copy in the installation folder has no package and can only manage what is installed. The Navi OS disk is a separate file.
+
 ## Evidence and outstanding work
 
 - The extracted package passed the WebView2 scene, status, persisted AMD and seven-vCPU selection, daemon shutdown, approval, pause and no-T3-fallback checks. The two TCG Mini slots booted the Fedora kernel separately and returned 323 for 17 times 19 in 11.1 and 10.3 seconds. This does not establish simultaneous capacity.

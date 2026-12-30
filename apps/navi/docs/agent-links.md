@@ -1,6 +1,6 @@
 # Connecting Codex or Antigravity to one Navi project
 
-These clients can call three **local MCP tools**: `navi_progress` reads the selected project's progress; `navi_report_progress` records an estimate with evidence; `navi_track_task` records tasks. Reports are not verified completion. The interface cannot run shell commands, browse your desktop, switch projects or obtain credentials.
+These clients can call three **local MCP tools**: `navi_progress` reads the selected project's progress; `navi_report_progress` records an estimate with evidence; `navi_track_task` records tasks. Reports are not verified completion. On Windows with Navi VM installed there are two more: `navi_run_in_vm` asks the owner to run a script in an offline virtual machine and `navi_vm_result` reads the outcome. A request waits until the owner reads and approves it in Navi. The interface cannot run commands on this PC, browse your desktop, switch projects or obtain credentials.
 
 This is a connection **from the coding agent to Navi**. It does not open a live provider account or allow Navi to control an existing signed-in editor.
 

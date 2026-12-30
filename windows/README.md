@@ -1,43 +1,63 @@
 # Navi Station for Windows | Local preview
 
-This unsigned x64 development build is for this PC. It is based on the Fedora navi-next source at 4fab9e7d7, the local Windows edits based on 7a6733a and new integration work. Keep the folder together. It includes the recovered Mini guest files and local third-party runtimes for personal testing. Do not redistribute this preview.
+Navi Station has three parts. Install all of them or only the ones you need.
 
-## Per-user installation
+| Part | What it does | Needs |
+|---|---|---|
+| **Navi Console** | The main window. Talk to Navi, run Claude, Codex and other agents, and manage projects. Includes Navi Connect | Microsoft Edge WebView2, normally already in Windows 11 |
+| **Navi VM** | Runs scripts, agent jobs and local AI in virtual machines, away from your files | Windows Hypervisor Platform for Navi OS |
+| **Navi OS** | A complete Linux system with developer tools | Navi VM and a Navi OS disk, about 5 GB |
 
-New preview packages contain `installer.py` and `navi-package.json`. Earlier ZIPs lack these files. Use a trusted, freshly extracted package and Python 3.11 or newer as a standard user. The preview is unsigned. Compare the manifest SHA-256 with a separately trusted build record before running package code. The manifest detects file changes but cannot identify the publisher.
+This build is unsigned and intended for personal testing. It includes Mini guest files and third-party programs with their own terms, so do not redistribute it.
 
-If `python` reports that Python was not found although it is installed, type `py -3` in its place in the commands below.
+## Install
 
-From the extracted package in PowerShell, install or upgrade with the same command. Set `$expected` to the manifest digest from the build record. Close Station, Connect and active VM jobs first.
+1. Put `NaviSetup.exe` and the Navi OS disk (`navi-os-….qcow2`) in the same folder.
+2. Open `NaviSetup.exe`. Windows may warn that the publisher is unknown. Compare the file's SHA-256 with the one you were given before continuing.
+3. Keep **Navi Station** selected for everything, or select **Choose parts**.
+4. Setup finds the Navi OS disk by itself. It stays where it is unless you ask for a copy, so do not move or delete it afterwards.
+5. The last page checks each part and each link. Anything that still needs you has a button next to it.
 
-    python -I -B .\installer.py install --sha256 $expected
-    $setup = Join-Path $env:LOCALAPPDATA 'Programs\Navi Station\installer.py'
-    python -I -B $setup status
-    python -I -B $setup verify
-    python -I -B $setup launch
+Setup installs for your account only, in `%LOCALAPPDATA%\Programs\Navi Station`. It needs no administrator rights, except to turn on Windows Hypervisor Platform. You do not need to install Python.
 
-The installer verifies the source, stages a separate build, checks the copy and changes the active version. Leave room for all retained versions and at least 256 MiB beyond the new payload. Status lists build IDs, versions and manifest digests. Keep the trusted source package for repair.
+Parts link themselves: Navi Console finds Navi VM as soon as both are installed, and Navi VM remembers the Navi OS disk.
 
-Start menu and sign-in shortcuts are optional. Use `--mode off` to remove either shortcut.
+## Change, link, repair or remove
 
-    python -I -B $setup shortcut --mode on
-    python -I -B $setup startup --mode on
+Open **Navi Setup** from the Start menu, or Windows Settings → Apps → Installed apps → Navi Station → Modify.
 
-Use the following commands separately as needed. Repair runs from the matching extracted package. Rollback selects the previous verified build. Neither restores project data or reverses database migrations. Back up the profile before upgrading.
+- **Add or link a part:** select it and choose Next. To add a part that is not on this PC, open the `NaviSetup.exe` you downloaded.
+- **Check links:** shows whether the parts can reach each other.
+- **Repair:** replaces every file. Open the downloaded `NaviSetup.exe` for this.
+- **Uninstall:** keeps projects, settings, the Navi OS disk and your saved Navi OS changes.
 
-    python -I -B .\installer.py repair --sha256 $expected
-    python -I -B $setup rollback
-    python -I -B $setup uninstall --confirm
+Saved Navi OS changes only work with the exact disk they were made on, so Setup refuses to switch disks while there are any.
 
-Uninstall preserves profiles, projects, modified files and unexpected additions. Check the returned list for retained files. The installation folder and empty lock file may remain. The installer does not provision WSL, WHPX, WebView2, Python, private guest media or GPU drivers.
+From PowerShell, `python -I -B "$env:LOCALAPPDATA\Programs\Navi Station\installer.py"` accepts `status`, `verify`, `report`, `rollback`, `link-os --image FILE` and `uninstall --confirm`. Rollback returns to the previous version. It does not restore project data, so back up your profile before upgrading.
+
+## Navi OS
+
+In Navi Console, right-click the Navi icon near the clock. Without Navi Console, open **Navi VM** from the Start menu.
+
+- **Open and keep changes** saves when you shut down. Type `sudo poweroff` in the window, or choose **Shut down Navi OS**.
+- **Open and discard changes** starts fresh each time.
+- **Recover** appears if a saved session ended without shutting down.
+
+You are signed in automatically, and `sudo` asks for no password. It starts offline. To allow internet in the window, use Settings → Virtual machine → Navi OS. [What was tested and what is missing](../docs/NAVI-OS-REVIEW.md).
+
+## Agents and the virtual machine
+
+With Navi Console and Navi VM installed, linked agents get two extra tools: one asks to run a Bash script in Navi OS or a Python script in Navi Mini, the other reads the result.
+
+An agent can only ask. Navi shows a notice, and the job waits in Settings → Virtual machine → **Jobs** until you read the script and choose **Run**. Jobs have no internet and cannot see your files. An agent linked to one project cannot read another project's jobs.
 
 ## Start and exit
 
-Extract the ZIP into a new private folder on an NTFS drive. Open Navi.exe as your regular Windows user. The launch prompt offers Sandbox, This PC or Cancel. This PC runs tools with the permissions of your Windows account. Only open trusted projects and run reviewed commands. The tray menu in This PC offers saved and temporary T3 login consoles and separate automated browser tests. To close the window and retain sessions, use the window close button. To stop sessions and exit, right-click Navi Station in the notification area and choose Quit and stop sessions.
+Open **Navi Console** from the Start menu. The launch prompt offers Sandbox, This PC or Cancel. This PC runs tools with the permissions of your Windows account, so only open projects you trust. Closing the window keeps sessions running. To stop them and exit, right-click the Navi icon near the clock and choose Quit and stop sessions.
 
-The desktop uses the installed WebView2 runtime and .NET Framework. VM commands require Python 3.11 or newer from python.org. Navi uses python.exe from PATH, or the newest version in the standard install folders. No WSL is needed to run the packaged Mini guest. Keep the Python and runtime installation paths free of untrusted files.
+Navi keeps its data in `%LOCALAPPDATA%\Navi\Windows`, VM settings, job results and saved Navi OS changes in `%LOCALAPPDATA%\Navi\t3`, and Mini scratch files in `%LOCALAPPDATA%\Navi\mini`.
 
-The Windows station keeps new data under %LOCALAPPDATA%\Navi\Windows. VM settings and job receipts live under %LOCALAPPDATA%\Navi\t3. Mini scratch files use %LOCALAPPDATA%\Navi\mini. The package does not migrate your Linux profiles, provider accounts or secrets. To roll back, quit with the tray menu and return to the previous application. Retain the above directories for recovery.
+The commands below run in the installed `build-…` folder or an extracted package.
 
 ## Stage a Fedora project database
 
@@ -81,11 +101,13 @@ The built-in Codex, Claude Code and OpenCode profiles have individual progress c
 
 ## Resource settings
 
-Go to Settings → General → Virtual machine resources. Use Save VM settings to persist the changes. Dynamic balancing is on by default. The Windows T3 console and offline T3 browser use all available logical processors up to the saved limit. A zero CPU limit selects automatic sizing. The memory estimate refreshes when you open Settings or save changes. It depends on available physical memory and Windows commit capacity. It does not check the drive or GPU.
+Go to Settings → General → Virtual machine → Memory, processor and graphics. The rest of this section describes the older T3 disk. Navi OS starts from 1.5 GiB, keeps an eighth of this PC's memory for Windows (2 to 4 GiB) and uses two thirds of the processors by default. Dynamic balancing is on by default. The Windows T3 console and offline T3 browser use all available logical processors up to the saved limit. A zero CPU limit selects automatic sizing. The memory estimate refreshes when you open Settings or save changes. It depends on available physical memory and Windows commit capacity. It does not check the drive or GPU.
 
 With balancing enabled, zero RAM means automatic sizing. A value from 4 to 264 GiB caps the allocation. The launcher reserves 4 GiB for Windows and another 512 MiB for overhead, rounds down to 256 MiB increments and requires at least 4 GiB for this workload. Live balloon requests reduce guest RAM by 512 MiB under pressure and grow it by 256 MiB when headroom returns, up to the startup allocation. T3 only occupies the memory it has used. On Windows, shrinking stops it from using more but cannot return memory it already used until it exits. With balancing disabled, the RAM field specifies the fixed size, with zero selecting 8 GiB. An unsafe fixed request is refused. Changes apply at next boot. The separate Small T3 OS diagnostic uses 1280 MiB and up to four processors. Mini retains its own software-emulation profile. Graphics preference applies to host inference and to the T3 graphics test.
 
-## Connect the Acer SSD
+## Older T3 disk on the Acer SSD
+
+This section and the T3 sections below apply only to the original pilot drive. These menu items are hidden once a Navi OS disk is linked.
 
 The current Acer integration targets the original SA100 pilot. Store its private identifiers outside the checkout in %USERPROFILE%\.navi\acer.json. The pilot PC is already configured. For a restore use the original values from your local backup. The fields are part (GPT partition UUID), uuid (ext4 filesystem UUID) and directory (the navi-pilot folder name). A different image requires separate validation and compatible guest layers. The repository contains no personal disk or account information.
 
@@ -158,7 +180,7 @@ The list shows the last 25 completed browser receipts. A completed browser resul
 
 ## Assignments and project review
 
-In Settings → General → Virtual machine resources, expand VM activity and queue to see the current VM, recent assignments and inbox counts. Refresh updates the list. Pause and Resume control admission. The dashboard also works from PowerShell.
+In Settings → General → Virtual machine, expand Jobs to see the current VM, recent assignments and inbox counts. Refresh updates the list. Pause and Resume control admission. The dashboard also works from PowerShell.
 
     .\navid.exe vm dashboard
     $job = .\navid.exe vm enqueue --kind fixture | ConvertFrom-Json
@@ -167,7 +189,7 @@ In Settings → General → Virtual machine resources, expand VM activity and qu
     .\navid.exe vm inbox
     .\navid.exe vm usage
 
-For a reviewed Python assignment, pipe UTF-8 code to enqueue --kind python and dispatch with --slot 1 or --slot 2. Inspect the exact code with queue --task before confirming. The goal stays in the private SQLite database while queued. Do not include credentials. A T3 fixture cannot target Mini. A failed claimed assignment requires review. The controller never retries it automatically.
+For a reviewed Python assignment, pipe UTF-8 code to enqueue --kind python and dispatch it. Navi picks a free slot unless you add --slot 1 or --slot 2. Use --kind shell for a Bash script in Navi OS, and `vm result --task ID` to read the output. Inspect the exact code with queue --task before confirming. The goal stays in the private SQLite database while queued. Do not include credentials. A T3 fixture cannot target Mini. A failed claimed assignment requires review. The controller never retries it automatically.
 
 Add --project-id with the exact ID of a running personal Station project when enqueuing to receive a review task on completion. The acknowledgement contains metadata only. Use vm sync-pending to retry delivery after Station returns. To cancel an unclaimed task, run vm cancel --task with its ID and --confirm. Remote text providers and autonomous paid planning are unavailable in this preview.
 
