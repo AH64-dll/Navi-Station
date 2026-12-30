@@ -1,0 +1,103 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Title="Navi Setup" Width="900" Height="640" MinWidth="820" MinHeight="600" WindowStartupLocation="CenterScreen"
+  FontFamily="Segoe UI" FontSize="13" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" Background="#020636">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <!-- The figure on its disc, with one light for each part of Navi Station. -->
+    <Grid ClipToBounds="True" Background="#020636">
+      <Rectangle><Rectangle.Fill><RadialGradientBrush Center="0.5,0.42" GradientOrigin="0.5,0.42" RadiusX="1.05" RadiusY="0.62">
+        <GradientStop Color="#2B6BFF" Offset="0"/><GradientStop Color="#0B2FD0" Offset="0.22"/><GradientStop Color="#2414A8" Offset="0.36"/>
+        <GradientStop Color="#0626B4" Offset="0.47"/><GradientStop Color="#04178A" Offset="0.64"/><GradientStop Color="#050F6E" Offset="0.72"/><GradientStop Color="#020636" Offset="1"/>
+      </RadialGradientBrush></Rectangle.Fill></Rectangle>
+      <Viewbox Stretch="Uniform" VerticalAlignment="Center" Margin="6,0,6,70">
+        <Canvas Width="300" Height="360">
+          <Ellipse Canvas.Left="42" Canvas.Top="246" Width="216" Height="84"><Ellipse.Fill><RadialGradientBrush>
+            <GradientStop Color="#6FA8D8" Offset="0"/><GradientStop Color="#12386F" Offset="0.5"/><GradientStop Color="#04103E" Offset="0.8"/><GradientStop Color="#3C74FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+          <Ellipse Canvas.Left="24" Canvas.Top="116" Width="252" Height="66" Stroke="#99BFE6FF" StrokeThickness="1"/>
+          <Ellipse Canvas.Left="62" Canvas.Top="62" Width="176" Height="176" Stroke="#447FD0FF" StrokeThickness="1"/>
+          <Line x:Name="WireVm" X1="150" Y1="34" X2="46" Y2="206" Stroke="#8DFFE0" StrokeThickness="2"/>
+          <Line x:Name="WireOs" X1="46" Y1="206" X2="254" Y2="206" Stroke="#8DFFE0" StrokeThickness="2"/>
+          <Line x:Name="WireAgent" X1="254" Y1="206" X2="150" Y2="34" Stroke="#8DFFE0" StrokeThickness="2"/>
+          <Path Stroke="#8FD0FF" StrokeThickness="15" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                Data="M 116,268 C 142,268 142,246 136,224 C 130,206 104,196 104,158 A 46,46 0 1 1 196,158 C 196,196 170,206 164,224 C 158,246 158,268 184,268">
+            <Path.Effect><DropShadowEffect Color="#4FB4FF" BlurRadius="22" ShadowDepth="0"/></Path.Effect></Path>
+          <Ellipse Canvas.Left="130" Canvas.Top="138" Width="40" Height="40" Fill="#D6F1FF"><Ellipse.Effect><DropShadowEffect Color="#8FE0FF" BlurRadius="26" ShadowDepth="0"/></Ellipse.Effect></Ellipse>
+          <Grid Canvas.Left="100" Canvas.Top="6" Width="100"><StackPanel>
+            <TextBlock Text="Navi Console" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,3"/>
+            <Ellipse x:Name="NodeConsole" Width="16" Height="16" Fill="#8DFFE0"/></StackPanel></Grid>
+          <Grid Canvas.Left="-2" Canvas.Top="198" Width="96"><StackPanel>
+            <Ellipse x:Name="NodeVm" Width="16" Height="16" Fill="#8DFFE0"/>
+            <TextBlock Text="Navi VM" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel></Grid>
+          <Grid Canvas.Left="206" Canvas.Top="198" Width="96"><StackPanel>
+            <Ellipse x:Name="NodeOs" Width="16" Height="16" Fill="#8DFFE0"/>
+            <TextBlock Text="Navi OS" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" Margin="0,3,0,0"/></StackPanel></Grid>
+        </Canvas>
+      </Viewbox>
+      <Rectangle IsHitTestVisible="False" Opacity="0.22"><Rectangle.Fill><DrawingBrush TileMode="Tile" Viewport="0,0,4,3" ViewportUnits="Absolute" Viewbox="0,0,4,3" ViewboxUnits="Absolute">
+        <DrawingBrush.Drawing><GeometryDrawing Brush="#00061E"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,4,1"/></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing></DrawingBrush></Rectangle.Fill></Rectangle>
+      <TextBlock x:Name="LinkText" VerticalAlignment="Bottom" TextAlignment="Center" Margin="20,0,20,22" Foreground="#D6E6FF"/>
+    </Grid>
+    <Grid Grid.Column="1" Background="{StaticResource Frame}">
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Rectangle Grid.RowSpan="2" IsHitTestVisible="False"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.5">
+        <GradientStop Color="#00FFFFFF" Offset="0.3"/><GradientStop Color="#17FFFFFF" Offset="0.42"/><GradientStop Color="#00FFFFFF" Offset="0.54"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="28,22,28,8" Focusable="False">
+        <Grid>
+          <StackPanel x:Name="PageChoose">
+            <TextBlock x:Name="ChooseTitle" Style="{StaticResource Title}" Text="Welcome to Navi"/>
+            <TextBlock x:Name="ChooseText" Style="{StaticResource Hint}" Margin="0,4,0,14" Text="What would you like to install?"/>
+            <Grid Margin="0,0,0,14"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <RadioButton x:Name="Bundle" GroupName="kind" IsChecked="True" AutomationProperties.Name="Navi Station, everything"><StackPanel>
+                <TextBlock Text="Navi Station" FontSize="15" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Hint}" Text="All three parts, linked together. Recommended."/></StackPanel></RadioButton>
+              <RadioButton x:Name="Custom" Grid.Column="2" GroupName="kind" AutomationProperties.Name="Choose parts"><StackPanel>
+                <TextBlock Text="Choose parts" FontSize="15" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Hint}" Text="Install only what you need. Add the rest any time."/></StackPanel></RadioButton>
+            </Grid>
+            <CheckBox x:Name="PartConsole" Style="{StaticResource Part}" AutomationProperties.Name="Navi Console"><StackPanel>
+              <TextBlock FontSize="14" FontWeight="SemiBold" Text="Navi Console"/><TextBlock Style="{StaticResource Hint}" Text="The main window. Talk to Navi and run Claude, Codex and other agents on your projects."/></StackPanel></CheckBox>
+            <CheckBox x:Name="PartVm" Style="{StaticResource Part}" AutomationProperties.Name="Navi VM"><StackPanel>
+              <TextBlock FontSize="14" FontWeight="SemiBold" Text="Navi VM"/><TextBlock Style="{StaticResource Hint}" Text="Runs scripts and agent jobs in a virtual machine, away from your files. Includes local AI support."/></StackPanel></CheckBox>
+            <CheckBox x:Name="PartOs" Style="{StaticResource Part}" AutomationProperties.Name="Navi OS"><StackPanel>
+              <TextBlock FontSize="14" FontWeight="SemiBold" Text="Navi OS"/><TextBlock Style="{StaticResource Hint}" Text="A complete Linux system with developer tools. It runs inside Navi VM, so the two install together."/></StackPanel></CheckBox>
+            <TextBlock x:Name="ChooseNote" Foreground="{StaticResource Warn}" Margin="0,4,0,0"/>
+            <WrapPanel x:Name="ManageBar" Margin="0,10,0,0" Visibility="Collapsed">
+              <Button x:Name="Check" Content="Check links" Margin="0,0,8,0"/><Button x:Name="Repair" Content="Repair" Margin="0,0,8,0"/><Button x:Name="Remove" Content="Uninstall"/></WrapPanel>
+          </StackPanel>
+          <StackPanel x:Name="PageOptions" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Title}" Text="A few details"/>
+            <StackPanel x:Name="OsBox" Margin="0,14,0,0">
+              <TextBlock Text="Navi OS disk" FontSize="15" FontWeight="SemiBold"/>
+              <TextBlock x:Name="OsText" Style="{StaticResource Hint}" Margin="0,2,0,8"/>
+              <ListBox x:Name="Images" MaxHeight="112" AutomationProperties.Name="Navi OS disks found"/>
+              <WrapPanel Margin="0,8,0,8"><Button x:Name="Browse" Content="Find a disk file…"/></WrapPanel>
+              <CheckBox x:Name="Copy" Content="Copy the disk to another folder first"/>
+              <WrapPanel x:Name="CopyBox" Visibility="Collapsed"><Button x:Name="CopyBrowse" Content="Choose folder…" Margin="0,0,8,0"/><TextBlock x:Name="CopyText" Style="{StaticResource Hint}" VerticalAlignment="Center" MaxWidth="360"/></WrapPanel>
+            </StackPanel>
+            <TextBlock Text="Shortcuts" FontSize="15" FontWeight="SemiBold" Margin="0,16,0,2"/>
+            <CheckBox x:Name="LinkMenu" Content="Start menu" IsChecked="True"/>
+            <CheckBox x:Name="LinkDesktop" Content="Desktop"/>
+            <CheckBox x:Name="LinkStartup" Content="Open Navi Console when I sign in to Windows"/>
+            <TextBlock x:Name="Space" Style="{StaticResource Hint}" Margin="0,14,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="PageWork" Visibility="Collapsed">
+            <TextBlock x:Name="WorkTitle" Style="{StaticResource Title}" Text="Installing Navi"/>
+            <TextBlock x:Name="WorkText" Margin="0,16,0,8" AutomationProperties.LiveSetting="Polite"/>
+            <ProgressBar x:Name="Bar" AutomationProperties.Name="Progress"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Your projects, settings and saved Navi OS changes are not touched."/>
+          </StackPanel>
+          <StackPanel x:Name="PageDone" Visibility="Collapsed">
+            <TextBlock x:Name="DoneTitle" Style="{StaticResource Title}"/>
+            <TextBlock x:Name="DoneText" Style="{StaticResource Hint}" Margin="0,6,0,12"/>
+            <StackPanel x:Name="Rows"/>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+      <Border Grid.Row="1" Background="#55040A34" BorderBrush="#33659C" BorderThickness="0,1,0,0" Padding="28,12">
+        <DockPanel LastChildFill="False">
+          <Button x:Name="Back" Content="Back" DockPanel.Dock="Left" Visibility="Hidden"/>
+          <Button x:Name="Next" Content="Next" DockPanel.Dock="Right" IsDefault="True" MinWidth="110"/>
+          <Button x:Name="Cancel" Content="Cancel" DockPanel.Dock="Right" Margin="0,0,8,0" IsCancel="True"/>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

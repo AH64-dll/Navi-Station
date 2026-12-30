@@ -1,4 +1,4 @@
-param([string]$Sdk,[string]$Destination,[string]$Qemu,[string]$Llama,[string]$Mini,[string]$T3,[string]$Version)
+param([string]$Sdk,[string]$Destination,[string]$Qemu,[string]$Llama,[string]$Mini,[string]$T3,[string]$Python,[string]$Version)
 $ErrorActionPreference='Stop'
 $dst=[IO.Path]::GetFullPath($Destination)
 $Sdk=[IO.Path]::GetFullPath($Sdk)
@@ -24,12 +24,20 @@ Copy-Item windows/sandbox.py,windows/private_display.py,apps/navi/scripts/worksp
 # Mini, local assignments and Station use these controllers without a guest image.
 New-Item -ItemType Directory -Force "$dst/t3" | Out-Null
 Copy-Item windows/windows_queue.py,crates/navi-vm/python/assignments.py,crates/navi-vm/python/activity.py,crates/navi-vm/python/meter.py,crates/navi-vm/python/station.py "$dst/t3"
-Copy-Item windows/acer.py,windows/t3_browser.py,windows/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/hardware.py,crates/navi-vm/python/navi_os_settings.py,crates/navi-vm/python/gpu_service.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py "$dst/t3"
+Copy-Item windows/acer.py,windows/os_image.py,windows/t3_browser.py,windows/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/hardware.py,crates/navi-vm/python/navi_os_settings.py,crates/navi-vm/python/gpu_service.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py "$dst/t3"
 if($T3){
     New-Item -ItemType Directory -Force "$dst/t3/pycdlib" | Out-Null
     Copy-Item "$T3/navi-vm-linux" "$dst/t3"
     Copy-Item "$T3/iso-lib/pycdlib/*.py" "$dst/t3/pycdlib"
     Copy-Item "$T3/iso-lib/pycdlib-1.14.0.dist-info/COPYING" "$dst/t3/pycdlib/COPYING"
+}
+if($Python) {
+    # A private runtime, so users never have to install Python themselves.
+    New-Item -ItemType Directory -Force "$dst/python/DLLs" | Out-Null
+    Copy-Item "$Python/python.exe","$Python/pythonw.exe","$Python/python3*.dll","$Python/vcruntime140*.dll","$Python/LICENSE.txt" "$dst/python"
+    Get-ChildItem "$Python/DLLs" -File | Where-Object { $_.Name -notmatch '^(_test|_tkinter|tcl|tk|_ctypes_test|py)' } | Copy-Item -Destination "$dst/python/DLLs"
+    robocopy "$Python/Lib" "$dst/python/Lib" /E /XD __pycache__ site-packages test tests idlelib tkinter ensurepip turtledemo venv lib2to3 pydoc_data /XF *.pyc /NFL /NDL /NJH /NJS /NP | Out-Null
+    if($LASTEXITCODE -ge 8){throw 'Copying Python failed'}
 }
 if($Qemu) {
     New-Item -ItemType Directory -Force "$dst/qemu/share" | Out-Null
@@ -53,8 +61,10 @@ python.exe -I -B windows/browser_package.py $dst
 if($LASTEXITCODE){throw 'Browser package failed'}
 $speech=Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Speech" -Recurse -Filter System.Speech.dll | Select-Object -First 1
 if(!$speech){throw 'Windows .NET System.Speech is required'}
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 "/out:$dst\Navi.exe" "/r:$dst\Microsoft.Web.WebView2.Core.dll" "/r:$dst\Microsoft.Web.WebView2.WinForms.dll" "/r:$($speech.FullName)" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll windows\Station.cs windows\PrivateStation.cs windows\Speech.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /win32icon:windows\setup\navi.ico "/out:$dst\Navi.exe" "/r:$dst\Microsoft.Web.WebView2.Core.dll" "/r:$dst\Microsoft.Web.WebView2.WinForms.dll" "/r:$($speech.FullName)" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll windows\Station.cs windows\PrivateStation.cs windows\Speech.cs
 if ($LASTEXITCODE) { throw 'Station compilation failed' }
+python.exe -I -B windows/setup/build.py --parts $dst
+if($LASTEXITCODE){throw 'Navi VM window compilation failed'}
 python.exe -I -B windows/build_manifest.py $dst $Version
 if ($LASTEXITCODE) { throw 'Package verification manifest failed' }
 } finally { Pop-Location }

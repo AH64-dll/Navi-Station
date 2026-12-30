@@ -9,6 +9,12 @@ pub fn find() -> PathBuf {
     if !cfg!(windows) {
         return "python3".into();
     }
+    // The installer ships a private copy next to the program.
+    if let Some(own) = std::env::current_exe().ok().map(|p| p.with_file_name("python").join("python.exe"))
+        && own.is_file()
+    {
+        return own;
+    }
     let folder = |name| std::env::var_os(name).map(PathBuf::from);
     let path: Vec<_> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
