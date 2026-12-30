@@ -1,0 +1,11 @@
+[Unit]
+Description=Navi OS Scheduled Guest Maintenance
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/navi-maintenance
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes

@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Navi OS offline host-staged guest update verifier (zero internet access required)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from pathlib import Path
+
+STAGED = Path("/var/lib/navi-os/updates/staged")
+STATUS = Path("/run/navi-guest-status/update.json")
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main() -> None:
+    report = {
+        "schema_version": 1,
+        "timestamp": int(time.time()),
+        "offline_mode": True,
+        "staged_present": STAGED.is_dir(),
+        "verified": False,
+        "status": "idle",
+    }
+    manifest_file = STAGED / "manifest.json"
+    if manifest_file.is_file():
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        payload = STAGED / manifest["payload"]
+        if payload.is_file() and sha256(payload) == manifest["sha256"]:
+            report["verified"] = True
+            report["version"] = manifest.get("version")
+            report["status"] = "verified-staged"
+        else:
+            report["status"] = "checksum-failed"
+    STATUS.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    STATUS.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

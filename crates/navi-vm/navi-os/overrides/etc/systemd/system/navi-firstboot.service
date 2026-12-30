@@ -1,0 +1,15 @@
+[Unit]
+Description=Navi OS Offline-Capable First-Boot Provisioning
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service
+Before=navi-guest.target multi-user.target
+ConditionPathExists=!/var/lib/navi-os/firstboot.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/navi-firstboot
+TimeoutStartSec=45
+
+[Install]
+WantedBy=sysinit.target

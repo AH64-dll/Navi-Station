@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "default_profile": "worker",
+  "profiles": {
+    "worker": {
+      "title": "Worker",
+      "workload": "Reviewed autonomous assignments",
+      "persistence": "optional",
+      "default_ephemeral": true,
+      "network_policy": "isolated",
+      "allowed_network_policies": ["isolated", "restricted"],
+      "desktop_enabled": false,
+      "desktop_on_demand": false,
+      "worker_channel_enabled": true,
+      "graphics_mode": "headless",
+      "services": [
+        "navi-guest.target",
+        "navi-seed.service",
+        "navi-worker.service",
+        "navi-health.service",
+        "navi-resources.service",
+        "navi-recovery.service"
+      ],
+      "budgets": {
+        "min_ram_mib": 2048,
+        "default_max_ram_mib": 0,
+        "max_job_seconds": 360,
+        "max_overlay_mib": 768,
+        "cpu_weight": 100
+      }
+    },
+    "browser": {
+      "title": "Browser",
+      "workload": "Browser automation and testing",
+      "persistence": "optional",
+      "default_ephemeral": true,
+      "network_policy": "isolated",
+      "allowed_network_policies": ["isolated", "restricted", "internet"],
+      "desktop_enabled": false,
+      "desktop_on_demand": false,
+      "worker_channel_enabled": true,
+      "graphics_mode": "auto",
+      "services": [
+        "navi-guest.target",
+        "navi-seed.service",
+        "navi-worker.service",
+        "navi-health.service",
+        "navi-resources.service",
+        "navi-graphics.service",
+        "navi-recovery.service"
+      ],
+      "budgets": {
+        "min_ram_mib": 4096,
+        "default_max_ram_mib": 0,
+        "max_job_seconds": 360,
+        "max_overlay_mib": 1024,
+        "cpu_weight": 100
+      }
+    },
+    "development": {
+      "title": "Development",
+      "workload": "Programming and compilation",
+      "persistence": "persistent",
+      "default_ephemeral": false,
+      "network_policy": "development",
+      "allowed_network_policies": ["isolated", "restricted", "development", "internet"],
+      "desktop_enabled": false,
+      "desktop_on_demand": true,
+      "worker_channel_enabled": true,
+      "graphics_mode": "auto",
+      "services": [
+        "navi-guest.target",
+        "navi-seed.service",
+        "navi-worker.service",
+        "navi-health.service",
+        "navi-resources.service",
+        "navi-graphics.service",
+        "navi-maintenance.timer",
+        "navi-recovery.service"
+      ],
+      "budgets": {
+        "min_ram_mib": 4096,
+        "default_max_ram_mib": 0,
+        "max_job_seconds": 3600,
+        "max_overlay_mib": 16384,
+        "cpu_weight": 100
+      }
+    },
+    "desktop": {
+      "title": "Desktop",
+      "workload": "Interactive graphical Linux",
+      "persistence": "persistent",
+      "default_ephemeral": false,
+      "network_policy": "isolated",
+      "allowed_network_policies": ["isolated", "restricted", "internet", "development"],
+      "desktop_enabled": true,
+      "desktop_on_demand": true,
+      "worker_channel_enabled": false,
+      "graphics_mode": "auto",
+      "services": [
+        "navi-guest.target",
+        "navi-health.service",
+        "navi-resources.service",
+        "navi-graphics.service",
+        "navi-maintenance.timer",
+        "navi-recovery.service",
+        "navi-desktop.target"
+      ],
+      "budgets": {
+        "min_ram_mib": 4096,
+        "default_max_ram_mib": 0,
+        "max_job_seconds": 0,
+        "max_overlay_mib": 32768,
+        "cpu_weight": 100
+      }
+    },
+    "sandbox": {
+      "title": "Sandbox",
+      "workload": "Isolated experimental tasks",
+      "persistence": "disposable",
+      "default_ephemeral": true,
+      "network_policy": "isolated",
+      "allowed_network_policies": ["isolated"],
+      "desktop_enabled": false,
+      "desktop_on_demand": false,
+      "worker_channel_enabled": true,
+      "graphics_mode": "headless",
+      "services": [
+        "navi-guest.target",
+        "navi-seed.service",
+        "navi-worker.service",
+        "navi-health.service",
+        "navi-resources.service"
+      ],
+      "budgets": {
+        "min_ram_mib": 1280,
+        "default_max_ram_mib": 4096,
+        "max_job_seconds": 240,
+        "max_overlay_mib": 512,
+        "cpu_weight": 50
+      }
+    },
+    "maintenance": {
+      "title": "Maintenance",
+      "workload": "Updates and repair",
+      "persistence": "controlled",
+      "default_ephemeral": false,
+      "network_policy": "maintenance",
+      "allowed_network_policies": ["isolated", "maintenance"],
+      "desktop_enabled": false,
+      "desktop_on_demand": false,
+      "worker_channel_enabled": false,
+      "graphics_mode": "headless",
+      "services": [
+        "navi-guest.target",
+        "navi-health.service",
+        "navi-resources.service",
+        "navi-maintenance.service",
+        "navi-update.service",
+        "navi-recovery.service"
+      ],
+      "budgets": {
+        "min_ram_mib": 2048,
+        "default_max_ram_mib": 4096,
+        "max_job_seconds": 1800,
+        "max_overlay_mib": 4096,
+        "cpu_weight": 50
+      }
+    },
+    "recovery": {
+      "title": "Recovery",
+      "workload": "System restoration",
+      "persistence": "protected",
+      "default_ephemeral": true,
+      "network_policy": "isolated",
+      "allowed_network_policies": ["isolated"],
+      "desktop_enabled": false,
+      "desktop_on_demand": false,
+      "worker_channel_enabled": false,
+      "graphics_mode": "headless",
+      "services": [
+        "navi-health.service",
+        "navi-recovery.service"
+      ],
+      "budgets": {
+        "min_ram_mib": 1280,
+        "default_max_ram_mib": 2048,
+        "max_job_seconds": 1800,
+        "max_overlay_mib": 256,
+        "cpu_weight": 100
+      }
+    }
+  }
+}

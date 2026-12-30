@@ -186,9 +186,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     #[cfg(windows)]
-    if matches!(args.first(), Some(&("doctor" | "settings" | "pause" | "resume" | "stop-mini" | "local" | "devices")))
+    if matches!(args.first(), Some(&("doctor" | "settings" | "os-settings" | "pause" | "resume" | "stop-mini" | "local" | "devices")))
         || (args.first() == Some(&"mini") && (args.len() != 2 || args[1].starts_with('-'))) {
         let script = concat!(include_str!("../python/tuning.py"), "\n",
+                             include_str!("../python/navi_os_settings.py"), "\n",
                              include_str!("../python/windows_gpu.py"), "\n", include_str!("../python/windows_controller.py"));
         let status = Command::new(interpreter::find()).args(["-I","-B","-c",script])
             .arg(std::env::current_exe()?).args(&argv).status()?;

@@ -1,0 +1,7 @@
+[Unit]
+Description=Navi OS Guest Runtime Target
+After=local-fs.target systemd-udevd.service
+Wants=navi-health.service navi-resources.service navi-recovery.service
+
+[Install]
+WantedBy=multi-user.target

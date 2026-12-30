@@ -1,0 +1,15 @@
+[Unit]
+Description=Navi OS Guest Health and Readiness Reporter
+PartOf=navi-guest.target
+After=local-fs.target systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/navi-health
+OOMScoreAdjust=-800
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=navi-guest.target

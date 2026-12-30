@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Navi OS offline-capable VM firstboot.
+# - Generates unique machine identity if /etc/machine-id is empty
+# - Never waits for internet, never enrolls physical hardware, never sends telemetry
+# - Disables physical-only T3 OS units by default
+# - Never triggers unsolicited reboots
+set -euo pipefail
+umask 022
+
+STATE_DIR=/var/lib/navi-os
+STAMP="$STATE_DIR/firstboot.done"
+mkdir -p "$STATE_DIR" "$STATE_DIR/updates" "$STATE_DIR/recovery"
+
+if [[ ! -s /etc/machine-id ]]; then
+  systemd-machine-id-setup >/dev/null 2>&1 || true
+fi
+
+# Ensure physical-only services and internet-blocking waits stay disabled in VM mode.
+physical_units=(
+  t3os-wifi.service
+  hw-watchdog-load.service
+  net-watchdog.service
+  net-watchdog.timer
+  t3os-tailscale.service
+  t3os-firstboot.service
+  avahi-daemon.service
+  avahi-daemon.socket
+  chrony-wait.service
+)
+for unit in "${physical_units[@]}"; do
+  systemctl disable "$unit" >/dev/null 2>&1 || true
+done
+
+# Mask upstream physical firstboot so offline VMs never hang waiting for internet.
+systemctl mask t3os-firstboot.service >/dev/null 2>&1 || true
+
+# Ensure desktop services stay on-demand unless profile == desktop.
+profile="worker"
+if [[ -f /etc/navi-os/profile ]]; then
+  profile=$(tr -d '[:space:]' </etc/navi-os/profile)
+fi
+if [[ "$profile" != "desktop" ]]; then
+  for u in t3os-display.service t3os-wm.service t3os-panel.service t3os-spaced.service; do
+    systemctl --global disable "$u" >/dev/null 2>&1 || true
+  done
+fi
+
+# Disable install telemetry unconditionally.
+if [[ -f /etc/t3os/settings ]]; then
+  if grep -q '^T3OS_INSTALL_PING=' /etc/t3os/settings; then
+    sed -i 's/^T3OS_INSTALL_PING=.*/T3OS_INSTALL_PING=0/' /etc/t3os/settings
+  else
+    echo 'T3OS_INSTALL_PING=0' >>/etc/t3os/settings
+  fi
+fi
+
+date -u +%Y-%m-%dT%H:%M:%SZ >"$STAMP"
+sync

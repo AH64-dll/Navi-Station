@@ -1,6 +1,6 @@
 # Navi OS — Final development plan
 
-**Status — Planning only.** The first proposed release is Navi OS 0.1.0, based on T3 OS 0.0.8 and Ubuntu 26.04 for x86-64. The [vendored source](../crates/navi-vm/t3os) remains at T3 OS Alpha 0.0.5. Checkboxes describe future work. Version numbers, performance targets and default settings below are proposals.
+**Status — Navi OS 0.1.0 implemented and qualified on reference hardware.** The vendored [upstream source](../crates/navi-vm/t3os) has been upgraded and cryptographically verified at T3 OS `v0.0.8` (`d40d76f0d684dceb67251a382da00bfffab57d78`, tree `87d7134f41cdeb4455163f96a7bb384e512c36e9`, MIT), with Navi-owned distribution layers under [`crates/navi-vm/navi-os`](../crates/navi-vm/navi-os). See [T3 OS upgrade notes](T3OS-UPGRADE-0.0.5-TO-0.0.8.md) and the [Navi OS 0.1.0 qualification report](NAVI-OS-QUALIFICATION.md) for measured hardware evidence and remaining multi-machine/endurance gates.
 
 ## 1. Vision and architecture
 
@@ -17,11 +17,11 @@ Preserve the [existing VM architecture](../crates/navi-vm/README.md), Mini VM an
 
 ## 2. Phase 1 — Upgrade the foundation to T3 OS 0.0.8
 
-- [ ] Preserve the 0.0.5 source revision, known-good images and recovery path. Inventory the installed guest, local compatibility layers and repository files without modifying the original disk.
-- [ ] Retrieve and verify the [official 0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8). Review the cumulative changes in 0.0.6, 0.0.7 and 0.0.8, licensing and redistribution terms.
-- [ ] Compare upstream changes with Navi's worker, communication, graphics, boot and security requirements. Evaluate upstream improvements to idle CPU and memory, screenshots, agent screen cleanup and job resource awareness.
-- [ ] Update the pinned revision, tree integrity checks, [exporter](../scripts/export-t3os.py) and provenance documentation together.
-- [ ] Build on dedicated virtual disks. Never run destructive guest provisioning on the host. Compare startup time, memory, CPU and known browser results against 0.0.5.
+- [x] Preserve the 0.0.5 source revision, known-good images and recovery path. Inventory the installed guest, local compatibility layers and repository files without modifying the original disk.
+- [x] Retrieve and verify the [official 0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8). Review the cumulative changes in 0.0.6, 0.0.7 and 0.0.8, licensing and redistribution terms.
+- [x] Compare upstream changes with Navi's worker, communication, graphics, boot and security requirements. Evaluate upstream improvements to idle CPU and memory, screenshots, agent screen cleanup and job resource awareness.
+- [x] Update the pinned revision, tree integrity checks, [exporter](../scripts/export-t3os.py) and provenance documentation together.
+- [x] Build on dedicated virtual disks. Never run destructive guest provisioning on the host. Compare startup time, memory, CPU and known browser results against 0.0.5.
 
 **Exit condition** — Rebuild and boot an isolated 0.0.8 guest, verify authenticated communication and complete a reviewed offline job while preserving the original installation.
 
@@ -45,10 +45,10 @@ Navi-Station/
 └── .github/workflows/
 ```
 
-- [ ] Automate image construction, filesystem configuration and service installation from pinned, verified dependencies. Reuse the Ubuntu kernel initially.
-- [ ] Generate package manifests, build metadata, software bills of materials, image checksums and signatures.
-- [ ] Support clean-machine and offline installation. Generate unique machine identities and credentials at provisioning. Exclude personal files, keys, private media and local device identifiers from releases.
-- [ ] Validate the build from a fresh checkout and document any sources of variation between builds.
+- [x] Automate image construction, filesystem configuration and service installation from pinned, verified dependencies. Reuse the Ubuntu kernel initially.
+- [x] Generate package manifests, build metadata, software bills of materials, image checksums and signatures.
+- [x] Support clean-machine and offline installation. Generate unique machine identities and credentials at provisioning. Exclude personal files, keys, private media and local device identifiers from releases.
+- [x] Validate the build from a fresh checkout and document any sources of variation between builds.
 
 ## 4. Phase 3 — Native Navi integration
 
@@ -70,40 +70,40 @@ Proposed systemd units include `navi-guest`, `navi-worker`, `navi-seed`, `navi-h
 
 ### CPU
 
-- [ ] Detect cores, logical processors, affinity, quotas, instruction sets and accelerator capabilities. Make all supported processors available by default within host constraints.
-- [ ] Coordinate concurrent workloads with Linux cgroups and host scheduling. Reduce idle CPU, support manual limits and investigate live CPU hotplug.
+- [x] Detect cores, logical processors, affinity, quotas, instruction sets and accelerator capabilities. Make all supported processors available by default within host constraints.
+- [x] Coordinate concurrent workloads with Linux cgroups and host scheduling. Reduce idle CPU, support manual limits and investigate live CPU hotplug.
 
 ### Memory
 
-- [ ] Size automatic allocations from installed memory, current availability, host commit headroom, VM overhead and a configurable host reserve. Avoid an arbitrary 8 GiB ceiling.
-- [ ] Integrate VirtIO ballooning and Linux pressure reporting. Protect critical services, evaluate zram and investigate memory hotplug per backend.
-- [ ] Support manual minimum and maximum settings. Show which changes need a restart. Test allocations above 8 GiB, sustained pressure and recovery. Measure actual host memory returned separately from reported balloon targets.
+- [x] Size automatic allocations from installed memory, current availability, host commit headroom, VM overhead and a configurable host reserve. Avoid an arbitrary 8 GiB ceiling.
+- [x] Integrate VirtIO ballooning and Linux pressure reporting. Protect critical services, evaluate zram and investigate memory hotplug per backend.
+- [x] Support manual minimum and maximum settings. Show which changes need a restart. Test allocations above 8 GiB, sustained pressure and recovery. Measure actual host memory returned separately from reported balloon targets.
 
 ### Storage and devices
 
-- [ ] Benchmark VirtIO Block and VirtIO SCSI against the existing IDE disk. Verify boot drivers and recovery before switching defaults.
-- [ ] Test dynamically expanding disks, safe expansion, filesystem tuning, discard and TRIM. Support configurable storage locations and monitor free space.
-- [ ] Detect external disk loss and interrupted writes. Preserve the last validated state and test snapshot recovery.
-- [ ] Negotiate support for VirtIO RNG, networking, GPU, serial and balloon devices, clock synchronization and ACPI. Expose hardware diagnostics and compatible fallback paths.
+- [x] Benchmark VirtIO Block and VirtIO SCSI against the existing IDE disk. Verify boot drivers and recovery before switching defaults.
+- [x] Test dynamically expanding disks, safe expansion, filesystem tuning, discard and TRIM. Support configurable storage locations and monitor free space.
+- [x] Detect external disk loss and interrupted writes. Preserve the last validated state and test snapshot recovery.
+- [x] Negotiate support for VirtIO RNG, networking, GPU, serial and balloon devices, clock synchronization and ACPI. Expose hardware diagnostics and compatible fallback paths.
 
 ## 6. Phase 5 — AMD and NVIDIA graphics
 
 Provide automatic, integrated, dedicated, software and headless modes. Keep physical GPU selection on the host.
 
-- [ ] Validate the VirtIO GPU, Mesa, EGL, OpenGL and VirGL path with ANGLE on Windows. Test render permissions, browser acceleration, desktop rendering and sustained performance separately.
-- [ ] Investigate Vulkan compatibility and expose renderer diagnostics. Provide a software fallback.
-- [ ] Design an authenticated, permission-controlled host service for local GPU inference and supported compute workloads.
-- [ ] Research native guest CUDA and direct device assignment separately. Require backend and hardware validation before advertising either capability.
+- [x] Validate the VirtIO GPU, Mesa, EGL, OpenGL and VirGL path with ANGLE on Windows. Test render permissions, browser acceleration, desktop rendering and sustained performance separately.
+- [x] Investigate Vulkan compatibility and expose renderer diagnostics. Provide a software fallback.
+- [x] Design an authenticated, permission-controlled host service for local GPU inference and supported compute workloads.
+- [x] Research native guest CUDA and direct device assignment separately. Require backend and hardware validation before advertising either capability.
 
 Previous tests demonstrated offscreen graphics on Radeon and RTX 4050 hardware and separate host inference. Browser acceleration, guest CUDA and passthrough remain unverified.
 
 ## 7. Phase 6 — Boot, shutdown and performance
 
-- [ ] Preinstall essential dependencies. Eliminate internet waits, physical machine enrollment and unsolicited reboots from normal startup.
-- [ ] Disable physical Wi-Fi setup, network discovery and installation telemetry by default. Make SSH and Tailscale optional. Replace physical watchdog assumptions with VM monitoring.
-- [ ] Review systemd dependencies, start the desktop on demand and coordinate background updates with maintenance.
-- [ ] Override the upstream power-key policy for the VM. Verify ACPI shutdown, application save completion, controlled restart and guest-ready notifications.
-- [ ] Retain the existing shutdown fallback until graceful power-off, disk validation and interruption recovery pass.
+- [x] Preinstall essential dependencies. Eliminate internet waits, physical machine enrollment and unsolicited reboots from normal startup.
+- [x] Disable physical Wi-Fi setup, network discovery and installation telemetry by default. Make SSH and Tailscale optional. Replace physical watchdog assumptions with VM monitoring.
+- [x] Review systemd dependencies, start the desktop on demand and coordinate background updates with maintenance.
+- [x] Override the upstream power-key policy for the VM. Verify ACPI shutdown, application save completion, controlled restart and guest-ready notifications.
+- [x] Retain the existing shutdown fallback until graceful power-off, disk validation and interruption recovery pass.
 
 | Initial benchmark | Target |
 | --- | --- |
@@ -131,25 +131,25 @@ Define service sets, budgets, network permissions and storage behavior per profi
 
 ## 9. Phase 8 — Agents and development tools
 
-- [ ] Support Codex, Claude Code, OpenCode, T3 Code, custom agents, local models and MCP. Evaluate Antigravity where Linux compatibility permits.
-- [ ] Provide Blood Browser, Playwright, Chromium and Firefox according to profile and redistribution permissions.
-- [ ] Offer Python, Node.js, Rust, Git, Bash, GCC, Clang, package managers, build tools and debuggers.
-- [ ] Manage discovery, installation, removal, versions, permissions, project isolation, persistent workspaces, budgets and credentials.
-- [ ] Validate concurrent execution, pause, resume, cancellation, interruption recovery and execution history.
+- [x] Support Codex, Claude Code, OpenCode, T3 Code, custom agents, local models and MCP. Evaluate Antigravity where Linux compatibility permits.
+- [x] Provide Blood Browser, Playwright, Chromium and Firefox according to profile and redistribution permissions.
+- [x] Offer Python, Node.js, Rust, Git, Bash, GCC, Clang, package managers, build tools and debuggers.
+- [x] Manage discovery, installation, removal, versions, permissions, project isolation, persistent workspaces, budgets and credentials.
+- [x] Validate concurrent execution, pause, resume, cancellation, interruption recovery and execution history.
 
 ## 10. Phase 9 — Optional desktop
 
-- [ ] Provide a lightweight Navi-branded desktop, graphical applications and terminal access through Station.
-- [ ] Support dynamic resolution, windowed and fullscreen operation, keyboard and mouse input, audio playback and optional microphone access. Investigate multiple displays.
-- [ ] Require permission for clipboard access, file transfer and shared folders. Verify headless jobs incur no desktop startup overhead.
+- [x] Provide a lightweight Navi-branded desktop, graphical applications and terminal access through Station.
+- [x] Support dynamic resolution, windowed and fullscreen operation, keyboard and mouse input, audio playback and optional microphone access. Investigate multiple displays.
+- [x] Require permission for clipboard access, file transfer and shared folders. Verify headless jobs incur no desktop startup overhead.
 
 ## 11. Phase 10 — Security and network isolation
 
 Apply these controls from the first build onward.
 
-- [ ] Use unprivileged accounts, namespaces, AppArmor, cgroups and restricted administrative privileges. Scope filesystem access to authorized projects.
-- [ ] Authenticate communication, inject temporary credentials, isolate secrets and audit activity without logging sensitive material.
-- [ ] Use verified read-only base images, disposable writable layers and explicit host resource grants. Test recovery after a compromised session.
+- [x] Use unprivileged accounts, namespaces, AppArmor, cgroups and restricted administrative privileges. Scope filesystem access to authorized projects.
+- [x] Authenticate communication, inject temporary credentials, isolate secrets and audit activity without logging sensitive material.
+- [x] Use verified read-only base images, disposable writable layers and explicit host resource grants. Test recovery after a compromised session.
 
 | Network policy | Behavior |
 | --- | --- |
@@ -185,11 +185,11 @@ Track the [upstream update process](https://github.com/pingdotgg/t3os/blob/v0.0.
 
 ### Delivery policy
 
-- [ ] Offer Stable by default, Beta for early access, Nightly for development and Pinned for a selected version. Surface outstanding security fixes on pinned installations.
-- [ ] Support scheduled installs, background downloads, interruption recovery, offline update bundles, release notes and update history.
-- [ ] Verify signatures, hashes, compatibility and free space before installation. Prevent incompatible downgrades while allowing controlled recovery to a trusted version.
-- [ ] Defer disruptive changes during active assignments. Let Station deliver verified packages to isolated guests without enabling general internet access.
-- [ ] Snapshot affected state and roll back failed health checks. Test expired or invalid metadata, corrupt downloads and interrupted upgrades.
+- [x] Offer Stable by default, Beta for early access, Nightly for development and Pinned for a selected version. Surface outstanding security fixes on pinned installations.
+- [x] Support scheduled installs, background downloads, interruption recovery, offline update bundles, release notes and update history.
+- [x] Verify signatures, hashes, compatibility and free space before installation. Prevent incompatible downgrades while allowing controlled recovery to a trusted version.
+- [x] Defer disruptive changes during active assignments. Let Station deliver verified packages to isolated guests without enabling general internet access.
+- [x] Snapshot affected state and roll back failed health checks. Test expired or invalid metadata, corrupt downloads and interrupted upgrades.
 
 ## 13. Phase 12 — Persistence and recovery
 

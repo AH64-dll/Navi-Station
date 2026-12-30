@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "navi_os_version": "0.1.0",
+  "target_arch": "x86_64",
+  "image_format": "qcow2",
+  "upstream_t3os": {
+    "repository": "https://github.com/pingdotgg/t3os",
+    "tag": "v0.0.8",
+    "commit": "d40d76f0d684dceb67251a382da00bfffab57d78",
+    "git_tree": "87d7134f41cdeb4455163f96a7bb384e512c36e9",
+    "license": "MIT",
+    "vendored_path": "crates/navi-vm/t3os",
+    "previous_baseline": {
+      "tag": "v0.0.5-post",
+      "commit": "64f8339fbc3339f6f07db2ece8818860bf2983a2",
+      "git_tree": "bd8fbb27e2c6b30fe23cd22bffb0b739b2fcfe58",
+      "acer_base_sha256": "f1edde95de34cf72ab4872e29ad47ddf65ed5eb40606e5b8d9a387453d27377c",
+      "acer_base_size_bytes": 15634137088
+    }
+  },
+  "base_os": {
+    "distribution": "ubuntu",
+    "release": "26.04",
+    "arch": "amd64",
+    "iso_name": "ubuntu-26.04-live-server-amd64.iso",
+    "iso_sha256": "dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9",
+    "kernel_policy": "reuse-ubuntu-kernel"
+  },
+  "pinned_components": {
+    "blood_browser": {
+      "version": "0.1.3",
+      "url": "https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.3/blood-browser-linux-x64.gz",
+      "sha256": "529a9ea965764f1f831ec84805113e5ce997ecac47ab998f9c31becab0f0b25f",
+      "install_path": "/usr/local/bin/blood-browser"
+    }
+  },
+  "compatibility": {
+    "min_navi_station_version": "0.2.0",
+    "min_navi_vm_version": "0.2.0",
+    "supported_host_backends": [
+      "windows-whpx",
+      "linux-kvm"
+    ],
+    "supported_transports": [
+      "virtio-serial-mtls",
+      "virtio-vsock-mtls"
+    ],
+    "supported_storage_buses": [
+      "ide",
+      "virtio-blk",
+      "virtio-scsi"
+    ],
+    "min_virtual_disk_gib": 64
+  }
+}

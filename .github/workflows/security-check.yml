@@ -1,0 +1,25 @@
+name: Navi OS Security Check
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify clean-machine sanitization, pinned tree, and zero secret leaks
+        run: |
+          python3 -I -B crates/navi-vm/navi-os/build/build_image.py \
+            --output "$RUNNER_TEMP/sec-out" --profile sandbox
+          python3 -I -B -m unittest \
+            crates/navi-vm/navi-os/tests/test_navi_os.py \
+            -k "sanitizer or security or isolation" -v
+      - name: Verify no private keys or local Acer IDs in Navi OS sources
+        run: |
+          ! grep -rnE "BEGIN [A-Z ]*PRIVATE KEY|tskey-(auth|client)-" crates/navi-vm/navi-os/rootfs crates/navi-vm/navi-os/overrides crates/navi-vm/guest

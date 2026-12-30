@@ -16,6 +16,7 @@ import bootstrap
 import gate
 import meter
 import mini
+import navi_os_settings
 import station
 import tuning
 import runtime_watch
@@ -147,6 +148,7 @@ def commands(args, *, expected_boot=None):
         "command",
         choices=[
             "settings",
+            "os-settings",
             "doctor",
             "telemetry",
             "runtimes",
@@ -222,9 +224,20 @@ def commands(args, *, expected_boot=None):
     )
     parser.add_argument("--slot", type=int, choices=(1, 2), help="Mini worker number")
     parser.add_argument("--resources", help="JSON settings for the settings command")
+    parser.add_argument("--config", help="JSON config for the os-settings command")
     opts = parser.parse_args(args)
     if opts.resources is not None and opts.command != "settings":
         parser.error("--resources requires settings")
+    if opts.config is not None and opts.command != "os-settings":
+        parser.error("--config requires os-settings")
+    if opts.command == "os-settings":
+        if opts.config is None:
+            return navi_os_settings.os_effective_state(ROOT, platform_name="linux")
+        payload = json.loads(sys.stdin.read(32768) if opts.config == "-" else opts.config)
+        require_storage(ROOT)
+        with Machine(ROOT).lock():
+            res = navi_os_settings.save_os_settings(ROOT, payload)
+        return dict(res, effective=navi_os_settings.os_effective_state(ROOT, platform_name="linux"))
     if opts.command == "settings":
         if opts.resources is None:
             return tuning.load(ROOT)

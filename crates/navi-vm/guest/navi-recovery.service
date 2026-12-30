@@ -1,0 +1,14 @@
+[Unit]
+Description=Navi OS Guest Clean-Shutdown Sentinel and Recovery Check
+PartOf=navi-guest.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/navi-recovery boot
+ExecStop=/usr/local/sbin/navi-recovery shutdown
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=navi-guest.target

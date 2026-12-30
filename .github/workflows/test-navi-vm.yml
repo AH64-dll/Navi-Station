@@ -1,0 +1,35 @@
+name: Test Navi VM
+on:
+  pull_request:
+    paths:
+      - 'crates/navi-vm/**'
+      - 'windows/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and test navi-vm Rust + Python controllers
+        run: |
+          python3 -m pip install pycdlib
+          cargo test --locked -p navi-vm
+          PYTHONPATH=crates/navi-vm/python NAVI_VM_BINARY="$PWD/target/debug/navi-vm" \
+            python3 -B -m unittest discover -s crates/navi-vm/tests -v
+  windows-vm:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test navi-vm Rust library and Windows resource planner
+        run: |
+          cargo test --locked -p navi-vm --lib
+          python -I -B windows/resource_test.py
+          python -I -B -m unittest discover -s crates/navi-vm/navi-os/tests -v

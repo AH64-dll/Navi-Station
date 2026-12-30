@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Navi OS guest resource & pressure (PSI/cgroups/balloon/zram) telemetry sampler."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+OUT_DIR = Path("/run/navi-guest-status")
+
+
+def _meminfo() -> dict[str, int]:
+    info: dict[str, int] = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                info[parts[0].rstrip(":")] = int(parts[1]) * 1024
+    except OSError:
+        pass
+    return info
+
+
+def _psi(kind: str) -> dict[str, float]:
+    out: dict[str, float] = {}
+    try:
+        for line in Path(f"/proc/pressure/{kind}").read_text(encoding="utf-8").splitlines():
+            tokens = line.split()
+            if not tokens:
+                continue
+            scope = tokens[0]
+            for kv in tokens[1:]:
+                k, _, v = kv.partition("=")
+                if k in ("avg10", "avg60", "avg300"):
+                    out[f"{scope}_{k}"] = float(v)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def _zram_stats() -> dict[str, int]:
+    stats: dict[str, int] = {"devices": 0, "orig_data_bytes": 0, "compr_data_bytes": 0}
+    for dev in sorted(Path("/sys/block").glob("zram*")):
+        mm = dev / "mm_stat"
+        if mm.is_file():
+            try:
+                vals = [int(x) for x in mm.read_text(encoding="utf-8").split()]
+                if len(vals) >= 2:
+                    stats["devices"] += 1
+                    stats["orig_data_bytes"] += vals[0]
+                    stats["compr_data_bytes"] += vals[1]
+            except (OSError, ValueError):
+                pass
+    return stats
+
+
+def _balloon_present() -> bool:
+    for dev in Path("/sys/bus/virtio/devices").glob("virtio*/device"):
+        try:
+            if dev.read_text(encoding="utf-8").strip() == "0x0005":
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def main() -> None:
+    mem = _meminfo()
+    disk = shutil.disk_usage("/")
+    load1, load5, load15 = (0.0, 0.0, 0.0)
+    try:
+        load1, load5, load15 = os.getloadavg()
+    except OSError:
+        pass
+    report = {
+        "schema_version": 1,
+        "timestamp": int(time.time()),
+        "cpus": os.cpu_count() or 1,
+        "loadavg": {"1m": round(load1, 2), "5m": round(load5, 2), "15m": round(load15, 2)},
+        "memory": {
+            "total_bytes": mem.get("MemTotal", 0),
+            "available_bytes": mem.get("MemAvailable", 0),
+            "free_bytes": mem.get("MemFree", 0),
+            "swap_total_bytes": mem.get("SwapTotal", 0),
+            "swap_free_bytes": mem.get("SwapFree", 0),
+        },
+        "pressure": {
+            "cpu": _psi("cpu"),
+            "memory": _psi("memory"),
+            "io": _psi("io"),
+        },
+        "virtio_balloon_present": _balloon_present(),
+        "zram": _zram_stats(),
+        "storage": {
+            "root_total_bytes": disk.total,
+            "root_used_bytes": disk.used,
+            "root_free_bytes": disk.free,
+        },
+    }
+    OUT_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    tmp = OUT_DIR / "resources.json.tmp"
+    tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, OUT_DIR / "resources.json")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

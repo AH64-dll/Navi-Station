@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "upstream_tag": "v0.0.8",
+  "upstream_commit": "d40d76f0d684dceb67251a382da00bfffab57d78",
+  "strategy": "non-invasive-overrides-first",
+  "patches": []
+}

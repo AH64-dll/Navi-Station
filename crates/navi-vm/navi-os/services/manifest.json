@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "single_source_of_truth": "../guest",
+  "guest_files": [
+    {"source": "../guest/navi-seed", "destination": "/usr/local/sbin/navi-seed", "mode": "0755"},
+    {"source": "../guest/navi-health", "destination": "/usr/local/sbin/navi-health", "mode": "0755"},
+    {"source": "../guest/navi-resources", "destination": "/usr/local/sbin/navi-resources", "mode": "0755"},
+    {"source": "../guest/navi-graphics", "destination": "/usr/local/sbin/navi-graphics", "mode": "0755"},
+    {"source": "../guest/navi-maintenance", "destination": "/usr/local/sbin/navi-maintenance", "mode": "0755"},
+    {"source": "../guest/navi-update", "destination": "/usr/local/sbin/navi-update", "mode": "0755"},
+    {"source": "../guest/navi-recovery", "destination": "/usr/local/sbin/navi-recovery", "mode": "0755"},
+    {"source": "../guest/install-blood.sh", "destination": "/usr/local/share/navi-os/install-blood.sh", "mode": "0755"},
+    {"source": "../guest/setup.sh", "destination": "/usr/local/share/navi-os/setup.sh", "mode": "0755"},
+    {"source": "../guest/navi-guest.target", "destination": "/etc/systemd/system/navi-guest.target", "mode": "0644"},
+    {"source": "../guest/navi-seed.service", "destination": "/etc/systemd/system/navi-seed.service", "mode": "0644"},
+    {"source": "../guest/navi-worker.service", "destination": "/etc/systemd/system/navi-worker.service", "mode": "0644"},
+    {"source": "../guest/navi-health.service", "destination": "/etc/systemd/system/navi-health.service", "mode": "0644"},
+    {"source": "../guest/navi-resources.service", "destination": "/etc/systemd/system/navi-resources.service", "mode": "0644"},
+    {"source": "../guest/navi-graphics.service", "destination": "/etc/systemd/system/navi-graphics.service", "mode": "0644"},
+    {"source": "../guest/navi-maintenance.service", "destination": "/etc/systemd/system/navi-maintenance.service", "mode": "0644"},
+    {"source": "../guest/navi-maintenance.timer", "destination": "/etc/systemd/system/navi-maintenance.timer", "mode": "0644"},
+    {"source": "../guest/navi-update.service", "destination": "/etc/systemd/system/navi-update.service", "mode": "0644"},
+    {"source": "../guest/navi-recovery.service", "destination": "/etc/systemd/system/navi-recovery.service", "mode": "0644"},
+    {"source": "../guest/91-navi-worker.rules", "destination": "/etc/udev/rules.d/91-navi-worker.rules", "mode": "0644"},
+    {"source": "../guest/virtual-render.conf", "destination": "/etc/systemd/system/navi-worker.service.d/virtual-render.conf", "mode": "0644"}
+  ],
+  "units": [
+    "navi-guest.target",
+    "navi-seed.service",
+    "navi-worker.service",
+    "navi-health.service",
+    "navi-resources.service",
+    "navi-graphics.service",
+    "navi-maintenance.service",
+    "navi-maintenance.timer",
+    "navi-update.service",
+    "navi-recovery.service"
+  ],
+  "console_isolation": {
+    "worker_credentials_in_interactive_console": false,
+    "worker_channel_in_interactive_console": false,
+    "condition_guard": "ConditionPathExists=/run/navi-guest/navi-vm"
+  },
+  "disabled_physical_units": [
+    "t3os-wifi.service",
+    "hw-watchdog-load.service",
+    "net-watchdog.service",
+    "net-watchdog.timer",
+    "t3os-tailscale.service",
+    "t3os-firstboot.service",
+    "avahi-daemon.service",
+    "avahi-daemon.socket",
+    "chrony-wait.service"
+  ]
+}

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Navi OS in-guest maintenance helper (respects active worker jobs & pressure)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+STATUS_DIR = Path("/run/navi-guest-status")
+
+
+def _worker_active() -> bool:
+    try:
+        proc = subprocess.run(
+            ["systemctl", "is-active", "navi-worker.service"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return proc.stdout.strip() == "active"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _memory_pressure_high() -> bool:
+    try:
+        for line in Path("/proc/pressure/memory").read_text(encoding="utf-8").splitlines():
+            if line.startswith("some "):
+                for tok in line.split()[1:]:
+                    if tok.startswith("avg10=") and float(tok.split("=", 1)[1]) > 25.0:
+                        return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def main() -> None:
+    actions: list[str] = []
+    if _worker_active():
+        result = {"skipped": True, "reason": "active_assignment"}
+    elif _memory_pressure_high():
+        result = {"skipped": True, "reason": "memory_pressure"}
+    else:
+        # Clean stale temporary scratch only; never touch /home or user projects.
+        for pattern in ("/var/tmp/navi-scratch-*", "/tmp/navi-scratch-*"):
+            base, glob_pat = pattern.rsplit("/", 1)
+            if Path(base).is_dir():
+                for entry in Path(base).glob(glob_pat):
+                    try:
+                        if time.time() - entry.stat().st_mtime > 3600:
+                            if entry.is_dir():
+                                shutil.rmtree(entry, ignore_errors=True)
+                            else:
+                                entry.unlink(missing_ok=True)
+                            actions.append(f"cleaned:{entry}")
+                    except OSError:
+                        pass
+        if shutil.which("journalctl"):
+            subprocess.run(
+                ["journalctl", "--vacuum-size=64M", "--vacuum-time=7d"],
+                capture_output=True,
+                timeout=30,
+            )
+            actions.append("journal_rotated")
+        if shutil.which("fstrim"):
+            proc = subprocess.run(["fstrim", "-v", "/"], capture_output=True, text=True, timeout=60)
+            if proc.returncode == 0:
+                actions.append("fstrim_ok")
+        result = {"skipped": False, "actions": actions, "timestamp": int(time.time())}
+    STATUS_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    tmp = STATUS_DIR / "maintenance.json.tmp"
+    tmp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, STATUS_DIR / "maintenance.json")
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

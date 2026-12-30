@@ -1,0 +1,37 @@
+name: Navi OS Release
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'Navi OS profile to package'
+        default: 'worker'
+        required: true
+      tag:
+        description: 'Release tag (e.g. navi-os-v0.1.0)'
+        required: false
+permissions:
+  contents: read
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run full verification gates before release packaging
+        run: |
+          python3 -I -B -m unittest discover -s crates/navi-vm/navi-os/tests -v
+          cargo test --locked -p navi-vm
+      - name: Build deterministic release bundle, SBOM, metadata and checksums
+        run: |
+          OUT="$RUNNER_TEMP/navi-os-release"
+          python3 -I -B crates/navi-vm/navi-os/build/build_image.py \
+            --output "$OUT" \
+            --profile "${{ inputs.profile }}"
+          cp crates/navi-vm/navi-os/RELEASE-NOTES.md "$OUT/"
+          cp docs/NAVI-OS-QUALIFICATION.md "$OUT/" || true
+          ls -la "$OUT"
+      - name: Signing boundary notice
+        run: |
+          echo "Signing keys are isolated from untrusted builds and applied only inside a protected release environment."

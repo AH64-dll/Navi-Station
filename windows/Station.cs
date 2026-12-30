@@ -233,8 +233,11 @@ partial class Station : Form {
         }
     }
     static string Resources(object values,string operation){
-        var info=new ProcessStartInfo(Path.Combine(Root,"navi-vm.exe"),
-            values==null?operation:"settings --resources -"){
+        string args=operation;
+        if(operation=="os_settings")args="os-settings";
+        else if(operation=="os_settings_save")args="os-settings --config -";
+        else if(values!=null)args="settings --resources -";
+        var info=new ProcessStartInfo(Path.Combine(Root,"navi-vm.exe"),args){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Root,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         using(var child=Process.Start(info)){
@@ -379,9 +382,9 @@ partial class Station : Form {
                         string text=op=="windows_speak"?(string)options["text"]:"";
                         payload=SpeechCommand(op,text);
                         if(payload=="{}")payload="{\"ok\":true,\"result\":{}}";
-                    }else if(op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume"){
-                        object values=op=="windows_vm_save"?req["params"]:null;
-                        if(op=="windows_vm_save" && values==null)throw new IOException("Missing VM settings");
+                    }else if(op=="windows_vm_doctor" || op=="windows_vm_save" || op=="windows_vm_dashboard" || op=="windows_vm_pause" || op=="windows_vm_resume" || op=="windows_vm_os_settings" || op=="windows_vm_os_settings_save"){
+                        object values=(op=="windows_vm_save" || op=="windows_vm_os_settings_save")?req["params"]:null;
+                        if((op=="windows_vm_save" || op=="windows_vm_os_settings_save") && values==null)throw new IOException("Missing VM settings");
                         string operation=op.Substring("windows_vm_".Length);
                         payload=await Task.Run(()=>Resources(values,operation));
                     }else payload=await Task.Run(()=>Call(body,op=="command"?1830000:45000));

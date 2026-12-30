@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Navi OS guest health & readiness probe (never logs or exposes secrets)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+OUT_DIR = Path("/run/navi-guest-status")
+
+
+def _read_text(path: str, default: str = "") -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return default
+
+
+def _uptime_seconds() -> float:
+    raw = _read_text("/proc/uptime", "0 0").split()
+    try:
+        return round(float(raw[0]), 2)
+    except (IndexError, ValueError):
+        return 0.0
+
+
+def _unit_state(unit: str) -> str:
+    try:
+        proc = subprocess.run(
+            ["systemctl", "is-active", unit],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return proc.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+
+
+def main() -> None:
+    profile = _read_text("/etc/navi-os/profile", "worker")
+    version = _read_text("/etc/navi-os/VERSION", "0.1.0")
+    disk = shutil.disk_usage("/")
+    transport = {
+        "virtio_serial_present": Path("/dev/virtio-ports/org.navi.worker").exists(),
+        "vsock_present": Path("/dev/vsock").exists(),
+        "seed_media_present": Path("/dev/disk/by-label/NAVISEED").exists(),
+        "worker_credentials_staged": Path("/run/navi-guest").is_dir(),
+    }
+    report = {
+        "schema_version": 1,
+        "timestamp": int(time.time()),
+        "navi_os_version": version,
+        "profile": profile,
+        "uptime_seconds": _uptime_seconds(),
+        "root_free_bytes": disk.free,
+        "root_total_bytes": disk.total,
+        "blood_browser_present": shutil.which("blood-browser") is not None,
+        "transport": transport,
+        "services": {
+            "navi-worker": _unit_state("navi-worker.service"),
+            "navi-resources": _unit_state("navi-resources.service"),
+            "navi-graphics": _unit_state("navi-graphics.service"),
+            "navi-recovery": _unit_state("navi-recovery.service"),
+        },
+        "healthy": disk.free > 512 * 1024 * 1024,
+    }
+    OUT_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    tmp = OUT_DIR / "health.json.tmp"
+    tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, OUT_DIR / "health.json")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,35 @@
+name: Navi OS Compatibility Test
+on:
+  pull_request:
+    paths:
+      - 'crates/navi-vm/**'
+      - 'windows/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify hardware detection, dynamic sizing, profiles and Station settings
+        shell: bash
+        run: |
+          python3 -I -B -c '
+          import json, sys, tempfile
+          from pathlib import Path
+          sys.path.insert(0, "crates/navi-vm/python")
+          import hardware, navi_os_settings
+          hw = hardware.detect_host_hardware()
+          with tempfile.TemporaryDirectory() as td:
+              eff = navi_os_settings.os_effective_state(Path(td))
+          print(json.dumps({"hardware": hw.to_dict(), "platform": eff["platform"], "navi_os": eff["navi_os_version"]}, indent=2))
+          '
+          python3 -I -B -m unittest discover -s crates/navi-vm/navi-os/tests -v

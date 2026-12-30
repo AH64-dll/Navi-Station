@@ -1,0 +1,12 @@
+[Unit]
+Description=Navi OS Workload Resource Isolation Slice
+Before=slices.target
+
+[Slice]
+CPUAccounting=yes
+MemoryAccounting=yes
+IOAccounting=yes
+TasksAccounting=yes
+TasksMax=512
+MemoryHigh=85%
+CPUWeight=100

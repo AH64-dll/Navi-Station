@@ -1,0 +1,25 @@
+name: Test Navi OS
+on:
+  pull_request:
+    paths:
+      - 'crates/navi-vm/navi-os/**'
+      - 'crates/navi-vm/guest/**'
+      - 'crates/navi-vm/python/**'
+      - 'crates/navi-vm/t3os/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-navi-os:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run Navi OS unit & integration suite
+        run: |
+          python3 -I -B -m unittest discover -s crates/navi-vm/navi-os/tests -v
+      - name: Run upstream T3 OS v0.0.8 tests
+        run: |
+          python3 -m unittest discover -s crates/navi-vm/t3os/tests -p "test_*.py"

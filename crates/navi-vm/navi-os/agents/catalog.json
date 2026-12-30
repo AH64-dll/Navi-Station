@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "agents": {
+    "codex": {
+      "display_name": "Codex",
+      "binary": "codex",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "oauth_or_api_key",
+      "profiles": ["worker", "development", "desktop"],
+      "mcp_supported": true
+    },
+    "claude-code": {
+      "display_name": "Claude Code",
+      "binary": "claude",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "oauth_or_api_key",
+      "profiles": ["worker", "development", "desktop"],
+      "mcp_supported": true
+    },
+    "opencode": {
+      "display_name": "OpenCode",
+      "binary": "opencode",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "provider_key",
+      "profiles": ["worker", "development", "desktop"],
+      "mcp_supported": true
+    },
+    "t3-code": {
+      "display_name": "T3 Code",
+      "binary": "t3",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "local_pairing",
+      "profiles": ["development", "desktop"],
+      "mcp_supported": true
+    },
+    "antigravity": {
+      "display_name": "Antigravity",
+      "binary": "agy",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "compatibility_status": "evaluated-requires-api-key-or-login",
+      "auth_mode": "gemini_api_key_or_google_oauth",
+      "profiles": ["development", "desktop"],
+      "mcp_supported": true
+    },
+    "local-models": {
+      "display_name": "Local Models (Host GPU Service)",
+      "binary": "llama-completion",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "host_gpu_grant",
+      "profiles": ["worker", "development", "desktop", "sandbox"],
+      "mcp_supported": false
+    },
+    "mcp": {
+      "display_name": "MCP Tool Servers",
+      "binary": "npx",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "scoped_per_project",
+      "profiles": ["worker", "browser", "development", "desktop"],
+      "mcp_supported": true
+    },
+    "custom": {
+      "display_name": "Custom Agent Harness",
+      "binary": "",
+      "version_arg": "--version",
+      "linux_supported": true,
+      "auth_mode": "explicit_env_secret_grant",
+      "profiles": ["worker", "development", "desktop", "sandbox"],
+      "mcp_supported": true
+    }
+  },
+  "browsers": {
+    "blood-browser": {
+      "display_name": "Blood Browser",
+      "binary": "blood-browser",
+      "offline_capable": true,
+      "redistribution": "pinned-upstream-release-v0.1.3",
+      "profiles": ["worker", "browser", "development", "desktop", "sandbox"]
+    },
+    "playwright": {
+      "display_name": "Playwright",
+      "binary": "playwright",
+      "offline_capable": true,
+      "redistribution": "apache-2.0-install-on-provision",
+      "profiles": ["browser", "development", "desktop"]
+    },
+    "chromium": {
+      "display_name": "Chromium",
+      "binary": "chromium",
+      "offline_capable": true,
+      "redistribution": "bsd-ubuntu-package",
+      "profiles": ["browser", "development", "desktop"]
+    },
+    "firefox": {
+      "display_name": "Firefox",
+      "binary": "firefox-esr",
+      "offline_capable": true,
+      "redistribution": "mpl-2.0-distro-package",
+      "profiles": ["browser", "development", "desktop", "sandbox"]
+    }
+  },
+  "toolchains": [
+    {"id": "python", "binaries": ["python3", "pip3", "uv"], "category": "runtime"},
+    {"id": "nodejs", "binaries": ["node", "npm", "npx"], "category": "runtime"},
+    {"id": "rust", "binaries": ["rustc", "cargo"], "category": "compiler"},
+    {"id": "git", "binaries": ["git", "git-lfs"], "category": "vcs"},
+    {"id": "bash", "binaries": ["bash"], "category": "shell"},
+    {"id": "gcc", "binaries": ["gcc", "g++"], "category": "compiler"},
+    {"id": "clang", "binaries": ["clang", "lld"], "category": "compiler"},
+    {"id": "build-tools", "binaries": ["make", "cmake", "ninja", "pkg-config"], "category": "build"},
+    {"id": "debuggers", "binaries": ["gdb", "lldb"], "category": "debugger"}
+  ]
+}

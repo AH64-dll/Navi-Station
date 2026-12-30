@@ -1,0 +1,15 @@
+[Unit]
+Description=Navi OS Guest Resource and Pressure Telemetry Reporter
+PartOf=navi-guest.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/navi-resources
+OOMScoreAdjust=-700
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=navi-guest.target

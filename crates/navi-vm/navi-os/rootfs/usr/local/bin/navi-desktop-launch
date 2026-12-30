@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Lightweight Navi-branded on-demand desktop launcher (Openbox + tint2 + xterm).
+# Never runs on headless worker/browser/sandbox profiles.
+set -euo pipefail
+
+[[ -f /etc/navi-os/desktop-enabled ]] || {
+  echo "navi-desktop: desktop is disabled for this profile (headless zero-overhead mode)" >&2
+  exit 0
+}
+
+export DISPLAY="${DISPLAY:-:0}"
+if command -v xrandr >/dev/null && [[ -n "${NAVI_DESKTOP_RESOLUTION:-}" ]]; then
+  xrandr --output Virtual-1 --mode "${NAVI_DESKTOP_RESOLUTION}" 2>/dev/null || true
+fi
+exec openbox-session

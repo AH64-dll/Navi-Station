@@ -1,0 +1,8 @@
+[Unit]
+Description=Navi OS On-Demand Lightweight Graphical Desktop
+After=navi-guest.target navi-graphics.service
+Conflicts=shutdown.target
+ConditionPathExists=/etc/navi-os/desktop-enabled
+
+[Install]
+WantedBy=graphical.target

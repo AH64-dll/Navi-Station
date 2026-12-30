@@ -1,7 +1,9 @@
 [Unit]
 Description=Navi guest VM service
+PartOf=navi-guest.target
 After=navi-seed.service
 Requires=navi-seed.service
+ConditionPathExists=/run/navi-guest/navi-vm
 
 [Service]
 Type=simple
@@ -9,6 +11,7 @@ User=naviworker
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Group=naviworker
 ExecStart=/run/navi-guest/navi-vm guest /run/navi-guest
+OOMScoreAdjust=-500
 NoNewPrivileges=yes
 PrivateTmp=yes
 UMask=0077
@@ -22,4 +25,4 @@ StandardOutput=journal
 StandardError=journal
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target navi-guest.target

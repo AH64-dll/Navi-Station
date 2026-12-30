@@ -172,6 +172,13 @@ def worker(gen, folder, proc, graphics, task, attach):
 def check_base(graphics, console=False):
     if not console and not (here / "navi-vm-linux").is_file():
         raise RuntimeError("Missing optional T3 guest worker. Install the T3 package to run fixtures.")
+    # Support clean standalone Navi OS 0.1.0+ virtual disks without requiring the Acer SSD.
+    standalone = os.environ.get("NAVI_OS_BASE")
+    if standalone:
+        base_path = Path(standalone).resolve(strict=True)
+        if not base_path.is_file() or base_path.suffix.lower() != ".qcow2":
+            raise RuntimeError("NAVI_OS_BASE must point to an existing QCOW2 image")
+        return base_path
     selected = layer.with_name("acer-render-v2.qcow2") if graphics else layer
     expected = (
         "4d92420e704b423cb42acb016e6eca8038bb1c7575925766364cbb8a6599931a"
@@ -347,7 +354,12 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             "-chardev", "pipe,id=transport,path=navi-t3-" + gen,
             "-device", "virtserialport,chardev=transport,name=org.navi.worker",
         ]
-    args += ["-cpu", "max"]
+    args += [
+        "-cpu", "max",
+        "-rtc", "base=utc,clock=host",
+        "-object", "rng-builtin,id=rng0",
+        "-device", "virtio-rng-pci,rng=rng0",
+    ]
     if prefs["dynamic"] or probe:
         args += ["-device", "virtio-balloon-pci,id=balloon0"]
     if not console:
@@ -403,6 +415,7 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
 
             guest_shutdown = False
             powerdown = None
+            fallback_sent = False
 
             def receive(timeout=12):
                 nonlocal guest_shutdown
@@ -457,13 +470,30 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
             last = start
 
             def resize(target):
+                before_rss = None
+                try:
+                    import hardware as _hw
+                    before_rss = _hw.measure_process_host_rss_mib(proc.pid)
+                except Exception:
+                    pass
                 cmd("balloon", value=target * 1048576)
                 for _ in range(100 if probe else 12):
                     actual = cmd("query-balloon")["actual"] // 1048576
                     if actual == target:
                         break
                     time.sleep(0.2)
-                changes.append({"requested_mib": target, "actual_mib": actual})
+                after_rss = None
+                try:
+                    import hardware as _hw
+                    after_rss = _hw.measure_process_host_rss_mib(proc.pid)
+                except Exception:
+                    pass
+                changes.append({
+                    "requested_mib": target,
+                    "actual_mib": actual,
+                    "host_rss_before_mib": before_rss,
+                    "host_rss_after_mib": after_rss,
+                })
 
             while console or client.poll() is None:
                 if console and proc.poll() is not None:
@@ -478,12 +508,16 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                         proc.wait(15)
                         break
                     if stop.exists() and powerdown is None:
-                        # Ask systemd for an orderly reboot, intercepted by -no-reboot.
-                        cmd("send-key", keys=[{"type": "qcode", "data": key}
-                                              for key in ("ctrl", "alt", "delete")])
+                        # Navi OS 0.1.0+ honors ACPI powerdown; retain Ctrl+Alt+Del fallback for legacy 0.0.5.
+                        cmd("system_powerdown")
                         powerdown = time.monotonic()
+                        fallback_sent = False
                         live["state"] = "stopping"
                         publish(root / "active.json", live)
+                    if powerdown and not fallback_sent and time.monotonic() - powerdown > 10:
+                        cmd("send-key", keys=[{"type": "qcode", "data": key}
+                                              for key in ("ctrl", "alt", "delete")])
+                        fallback_sent = True
                     if powerdown and time.monotonic() - powerdown > 180:
                         raise RuntimeError("Shutdown timed out. Unfinished T3 disk retained for recovery.")
                 elif stop.exists():
@@ -499,12 +533,17 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                     raise RuntimeError("T3 stopped unexpectedly")
                 if not console and time.monotonic() - start > 205:
                     raise TimeoutError("Guest timed out")
+                overlay_now = run.stat().st_size
+                avail_now = available()
+                free_now = shutil.disk_usage(root).free
                 if (
-                    run.stat().st_size > budget
-                    or available() < 1500
-                    or shutil.disk_usage(root).free < 1024**3
+                    overlay_now > budget
+                    or avail_now < 1500
+                    or free_now < 1024**3
                 ):
-                    raise RuntimeError("Stopping T3 under resource pressure")
+                    raise RuntimeError(
+                        f"Stopping T3 under resource pressure (overlay={overlay_now // 1048576}/{budget // 1048576}MiB avail={avail_now}MiB free={free_now // 1048576}MiB elapsed={round(time.monotonic()-start,1)}s)"
+                    )
                 if time.monotonic() - last > 5:
                     last = time.monotonic()
                     actual = (
@@ -541,12 +580,23 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
                 resize(ram)
                 if any(x["actual_mib"] != x["requested_mib"] for x in changes):
                     raise RuntimeError("Guest did not acknowledge live RAM targets")
+            boot_job_seconds = round(time.monotonic() - start, 2)
+            host_rss_mib = None
+            try:
+                import hardware as _hw
+                host_rss_mib = _hw.measure_process_host_rss_mib(proc.pid)
+            except Exception:
+                pass
             publish(root / "active.json", dict(live, state="stopping"))
+            shutdown_start = time.monotonic()
+            acpi_graceful = False
             cmd("system_powerdown")
             try:
                 proc.wait(15)
+                acpi_graceful = True
             except subprocess.TimeoutExpired:
                 cmd("quit")
+            shutdown_seconds = round(time.monotonic() - shutdown_start, 2)
         finally:
             if proc.poll() is None:
                 try:
@@ -577,6 +627,10 @@ def boot(accel, folder, diagnostic, probe, graphics, gen, task, console=False, o
         "diagnostic": diagnostic,
         "dynamic": live["dynamic"],
         "changes": changes,
+        "boot_to_job_seconds": boot_job_seconds,
+        "shutdown_seconds": shutdown_seconds,
+        "acpi_graceful_shutdown": acpi_graceful,
+        "host_rss_mib": host_rss_mib,
         "sha256": hashlib.sha256(png.read_bytes()).hexdigest(),
         "job": jobs[0],
     }
@@ -698,8 +752,7 @@ def run_fixture(opts, task=None, observer=None):
                     persistent=getattr(opts, "persistent", False),
                     recovery=getattr(opts, "recovery", None),
                 )
-            if getattr(opts, "persistent", False):
-                release_base_cache()
+            release_base_cache()
             if claimed:
                 result["assignment"] = assignments.finish(root, task, "completed")
                 claimed = False

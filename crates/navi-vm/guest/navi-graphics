@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Navi OS guest graphics, DRM/VirGL/EGL/Vulkan/software-fallback diagnostics."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+OUT_DIR = Path("/run/navi-guest-status")
+
+
+def _vulkan_devices() -> list[str]:
+    if not shutil.which("vulkaninfo"):
+        return []
+    try:
+        proc = subprocess.run(
+            ["vulkaninfo", "--summary"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if proc.returncode != 0:
+            return []
+        return [
+            line.strip()
+            for line in proc.stdout.splitlines()
+            if "deviceName" in line or "driverName" in line
+        ][:12]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def _egl_renderer() -> dict[str, object]:
+    nodes = sorted(Path("/dev/dri").glob("renderD*"))
+    drivers = [
+        p.resolve().name
+        for p in sorted(Path("/sys/class/drm").glob("card*/device/driver"))
+    ]
+    icds = sorted(p.name for p in Path("/usr/share/vulkan/icd.d").glob("*.json"))
+    return {
+        "drm_drivers": drivers,
+        "render_nodes": [n.name for n in nodes],
+        "virtio_gpu_present": "virtio_gpu" in drivers or "virtio-pci" in drivers,
+        "vulkan_icds": icds,
+        "vulkan_devices": _vulkan_devices(),
+        "software_fallback_available": any("lvp" in i or "swrast" in i for i in icds)
+        or Path("/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so").exists()
+        or Path("/usr/lib/x86_64-linux-gnu/dri/libgallium_dri.so").exists(),
+    }
+
+
+def main() -> None:
+    report = {
+        "schema_version": 1,
+        "timestamp": int(time.time()),
+        "graphics": _egl_renderer(),
+        "cuda_guest_verified": False,
+        "passthrough_verified": False,
+    }
+    OUT_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    tmp = OUT_DIR / "graphics.json.tmp"
+    tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, OUT_DIR / "graphics.json")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

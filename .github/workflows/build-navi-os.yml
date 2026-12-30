@@ -1,0 +1,35 @@
+name: Build Navi OS
+on:
+  pull_request:
+    paths:
+      - 'crates/navi-vm/t3os/**'
+      - 'crates/navi-vm/navi-os/**'
+      - 'crates/navi-vm/guest/**'
+      - 'scripts/export-t3os.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        profile: [worker, browser, development, desktop, sandbox, maintenance, recovery]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build deterministic Navi OS artifact, SBOM and checksums
+        run: |
+          python3 -I -B crates/navi-vm/navi-os/build/build_image.py \
+            --output "$RUNNER_TEMP/navi-os-${{ matrix.profile }}" \
+            --profile "${{ matrix.profile }}"
+          python3 -I -B crates/navi-vm/navi-os/build/build_image.py \
+            --profile "${{ matrix.profile }}" \
+            --verify-reproducibility
+      - name: Verify T3 OS exporter from clean checkout
+        if: matrix.profile == 'worker'
+        run: |
+          python3 -I -B scripts/export-t3os.py "$RUNNER_TEMP/exported-t3os"
+          grep -q "version=0.0.8" "$RUNNER_TEMP/exported-t3os/VERSION"

@@ -1,0 +1,13 @@
+[Unit]
+Description=Navi OS Offline Update Bundle Verification
+After=local-fs.target
+ConditionPathExists=/var/lib/navi-os/updates/staged/manifest.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/navi-update
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=navi-guest.target

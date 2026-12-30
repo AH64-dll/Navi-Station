@@ -8,25 +8,49 @@ pub fn decide(
     pressure: bool,
     pending: bool,
 ) -> (u64, u32, bool) {
-    const MIN_MIB: u64 = 8192;
+    decide_with_bounds(
+        available_mib,
+        guest_mib,
+        ceiling_mib,
+        healthy_secs,
+        pressure,
+        pending,
+        8192,
+        4096,
+    )
+}
+
+/// Dynamic memory/CPU policy with configurable floor and host reserve (no arbitrary 8 GiB ceiling).
+#[allow(clippy::too_many_arguments)]
+pub fn decide_with_bounds(
+    available_mib: u64,
+    guest_mib: u64,
+    ceiling_mib: u64,
+    healthy_secs: u64,
+    pressure: bool,
+    pending: bool,
+    min_mib: u64,
+    reserve_mib: u64,
+) -> (u64, u32, bool) {
     const STEP_MIB: u64 = 1024;
-    const RESERVE_MIB: u64 = 4096;
-    if ceiling_mib < MIN_MIB {
+    let floor = min_mib.max(1024);
+    let reserve = reserve_mib.max(1024);
+    if ceiling_mib < floor {
         return (guest_mib, 50, false);
     }
     if pending {
         return (guest_mib, 50, false);
     }
-    let cap = ceiling_mib.max(MIN_MIB);
-    let mut ram = guest_mib.clamp(MIN_MIB, cap);
+    let cap = ceiling_mib.max(floor);
+    let mut ram = guest_mib.clamp(floor, cap);
     if pressure {
-        ram = ram.saturating_sub(STEP_MIB).max(MIN_MIB);
+        ram = ram.saturating_sub(STEP_MIB).max(floor);
     } else if healthy_secs >= 30
-        && available_mib >= ram.saturating_add(STEP_MIB).saturating_add(RESERVE_MIB)
+        && available_mib >= ram.saturating_add(STEP_MIB).saturating_add(reserve)
     {
         ram = ram.saturating_add(STEP_MIB).min(cap);
     }
-    let reserve_ok = available_mib.saturating_sub(ram) >= RESERVE_MIB;
+    let reserve_ok = available_mib.saturating_sub(ram) >= reserve;
     let admit = !pending && !pressure && reserve_ok;
     let cpu_weight = if pressure { 50 } else { 100 };
     (ram, cpu_weight, admit)

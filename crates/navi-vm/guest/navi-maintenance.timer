@@ -1,0 +1,10 @@
+[Unit]
+Description=Navi OS Weekly Guest Maintenance Timer
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

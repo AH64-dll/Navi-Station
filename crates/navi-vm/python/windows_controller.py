@@ -109,16 +109,25 @@ def sweep(before):
 
 def main():
     parser = argparse.ArgumentParser(prog="navid vm")
-    parser.add_argument("command", choices=["doctor","settings","mini","stop-mini","pause","resume","local","devices"])
+    parser.add_argument("command", choices=["doctor","settings","os-settings","mini","stop-mini","pause","resume","local","devices"])
     parser.add_argument("--model", type=Path)
     parser.add_argument("--task")
     parser.add_argument("--resources")
+    parser.add_argument("--config")
     parser.add_argument("--confirm", action="store_true")
     parser.add_argument("--slot", type=int, choices=(1,2), default=1)
     opts = parser.parse_args(sys.argv[2:])
     private(ROOT)
     if opts.resources is not None and opts.command != "settings":
         parser.error("--resources requires settings")
+    if opts.config is not None and opts.command != "os-settings":
+        parser.error("--config requires os-settings")
+    if opts.command == "os-settings":
+        if opts.config is not None:
+            payload = json.loads(sys.stdin.buffer.read(32768) if opts.config == "-" else opts.config)
+            res = save_os_settings(ROOT, payload)
+            return dict(res, effective=os_effective_state(ROOT, platform_name="windows"))
+        return os_effective_state(ROOT, platform_name="windows")
     if opts.command == "settings":
         if opts.resources is not None:
             save(ROOT, json.loads(sys.stdin.buffer.read(4096) if opts.resources == "-" else opts.resources))

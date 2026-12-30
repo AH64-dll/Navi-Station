@@ -1,0 +1,15 @@
+[Unit]
+Description=Navi OS Guest Graphics and Renderer Diagnostics
+PartOf=navi-guest.target
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/navi-graphics
+SupplementaryGroups=render
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=navi-guest.target

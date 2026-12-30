@@ -1,0 +1,52 @@
+# Navi OS AppArmor confinement profile for the unprivileged naviworker guest runtime.
+#include <tunables/global>
+
+profile navi-worker /run/navi-guest/navi-vm flags=(attach_disconnected,mediate_deleted,complain) {
+  #include <abstractions/base>
+  #include <abstractions/ssl_certs>
+  #include <abstractions/python>
+
+  /etc/ld.so.cache r,
+  /lib/** mr,
+  /usr/lib/** mr,
+  /usr/share/** r,
+  /proc/** r,
+  /dev/null rw,
+  /dev/urandom r,
+
+  # Ephemeral per-boot credentials & executable (read-only)
+  /run/navi-guest/ r,
+  /run/navi-guest/navi-vm mr,
+  /run/navi-guest/ca.pem r,
+  /run/navi-guest/cert.pem r,
+  /run/navi-guest/key.pem r,
+  /run/navi-guest/generation.txt r,
+
+  # Worker scratch home
+  owner /home/naviworker/ rw,
+  owner /home/naviworker/** rwk,
+  owner /tmp/** rwk,
+
+  # Approved virtio-serial transport and GPU render nodes
+  /dev/virtio-ports/org.navi.worker rw,
+  /dev/dri/ r,
+  /dev/dri/renderD* rw,
+  /sys/class/drm/** r,
+
+  # Approved offline Blood Browser & Python runtime
+  /usr/local/bin/blood-browser ixr,
+  /usr/bin/python3* ixr,
+  /usr/lib/python3/** r,
+
+  # Explicitly deny sensitive host/system secrets and raw disks
+  deny /etc/shadow r,
+  deny /etc/gshadow r,
+  deny /root/** rwx,
+  deny /home/*/.ssh/** rwx,
+  deny /dev/sd* rwx,
+  deny /dev/vd* rwx,
+  deny /dev/nvme* rwx,
+  deny capability sys_admin,
+  deny capability sys_rawio,
+  deny capability sys_module,
+}

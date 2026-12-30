@@ -1,0 +1,24 @@
+name: Navi OS Update and Rollback Test
+on:
+  pull_request:
+    paths:
+      - 'crates/navi-vm/navi-os/updates/**'
+      - 'crates/navi-vm/navi-os/recovery/**'
+      - 'crates/navi-vm/navi-os/migrations/**'
+      - 'crates/navi-vm/navi-os/maintenance/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update-and-rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise expired metadata, corrupt payload, failed health check, migration rollback and A/B recovery
+        run: |
+          python3 -I -B -m unittest \
+            crates/navi-vm/navi-os/tests/test_navi_os.py \
+            -k "Phase11To14Tests" -v

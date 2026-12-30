@@ -11,6 +11,21 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT; trap 'exit 143' TERM INT HUP
+
+# Interactive console boots attach no seed optical drive; exit cleanly without
+# staging worker credentials or channels.
+has_cdrom=0
+for ((i=0; i<20; i++)); do
+  if [[ -b /dev/disk/by-label/NAVISEED || -b /dev/sr0 ]]; then
+    has_cdrom=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ $has_cdrom -eq 0 ]]; then
+  exit 0
+fi
+
 dev=/dev/disk/by-label/NAVISEED
 for ((i=0; i<60; i++)); do [[ -b "$dev" ]] && break; sleep 0.5; done
 [[ -b "$dev" ]] || { echo "NAVISEED not found" >&2; exit 1; }

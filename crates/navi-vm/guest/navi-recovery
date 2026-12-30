@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Navi OS guest recovery & clean-shutdown sentinel checker."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+STATE_DIR = Path("/var/lib/navi-os/recovery")
+SENTINEL = STATE_DIR / "dirty-boot"
+STATUS = Path("/run/navi-guest-status/recovery.json")
+
+
+def main() -> None:
+    import sys
+
+    action = sys.argv[1] if len(sys.argv) > 1 else "boot"
+    STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
+    STATUS.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if action == "shutdown":
+        SENTINEL.unlink(missing_ok=True)
+        report = {"action": "shutdown", "clean_shutdown": True, "timestamp": int(time.time())}
+    else:
+        prior_abnormal = SENTINEL.exists()
+        SENTINEL.write_text(f"{int(time.time())}\n", encoding="utf-8")
+        report = {
+            "action": "boot",
+            "prior_abnormal_shutdown": prior_abnormal,
+            "recovery_disk_check_recommended": prior_abnormal,
+            "timestamp": int(time.time()),
+        }
+    tmp = STATUS.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, STATUS)
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

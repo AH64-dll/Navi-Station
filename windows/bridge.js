@@ -80,6 +80,36 @@ document.addEventListener("DOMContentLoaded", () => {
         <button type="button" id="vm-refresh">Refresh</button></div>
       <p class="hint">Pausing blocks new local, Mini and T3 jobs. Running work continues.</p>
       <ol id="vm-jobs"></ol>
+    </details>
+    <details id="navios-details"><summary>Navi OS 0.1.0 settings (Profile, Security, Updates, Recovery)</summary>
+      <p id="navios-effective" class="hint" role="status">Loading Navi OS state…</p>
+      <div class="connection-row">
+        <label>Profile <select id="navios-profile"><option value="worker">Worker</option><option value="browser">Browser</option><option value="development">Development</option><option value="desktop">Desktop</option><option value="sandbox">Sandbox</option><option value="maintenance">Maintenance</option><option value="recovery">Recovery</option></select></label>
+        <label>Power policy <select id="navios-power"><option value="balanced">Balanced</option><option value="performance">Performance</option><option value="efficiency">Efficiency</option></select></label>
+      </div>
+      <div class="connection-row">
+        <label>Storage bus <select id="navios-bus"><option value="ide">IDE (safe default)</option><option value="virtio-blk">VirtIO Block</option><option value="virtio-scsi">VirtIO SCSI</option></select></label>
+        <label>Network policy <select id="navios-network"><option value="isolated">Isolated (no NIC)</option><option value="restricted">Restricted</option><option value="development">Development</option><option value="internet">Internet</option><option value="maintenance">Maintenance</option></select></label>
+      </div>
+      <div class="connection-row">
+        <label>Update channel <select id="navios-channel"><option value="stable">Stable</option><option value="beta">Beta</option><option value="nightly">Nightly</option><option value="pinned">Pinned</option></select></label>
+        <label>Maintenance <select id="navios-maint"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="manual">Manual</option></select></label>
+      </div>
+      <div class="connection-row">
+        <label><input type="checkbox" id="navios-desktop"> On-demand desktop</label>
+        <label><input type="checkbox" id="navios-clipboard"> Clipboard sharing</label>
+        <label><input type="checkbox" id="navios-telemetry"> Telemetry</label>
+      </div>
+      <div class="connection-row">
+        <label><input type="checkbox" id="navios-auto-sec"> Auto security updates</label>
+        <label><input type="checkbox" id="navios-auto-snap"> Auto recovery snapshots</label>
+        <label><input type="checkbox" id="navios-auto-rb"> Auto rollback</label>
+      </div>
+      <div class="connection-row">
+        <button type="button" id="navios-save">Save Navi OS settings</button>
+      </div>
+      <p class="hint" id="navios-message" role="status"></p>
+      <p class="hint" id="navios-unsupported"></p>
     </details>`;
   panel.insertBefore(group,document.getElementById("connections"));
   const item = id => group.querySelector("#vm-"+id);
@@ -138,6 +168,47 @@ document.addEventListener("DOMContentLoaded", () => {
       apply(saved);feedback("VM settings saved.");await refresh();
     }catch(e){feedback(e.message);}
     finally{group.disabled=false;}
+  };
+  const navios = id => group.querySelector("#navios-"+id);
+  let lastOsSettings = null;
+  function applyOs(eff) {
+    lastOsSettings = eff.settings;
+    const s = eff.settings;
+    navios("profile").value = s.navi_os.profile;
+    navios("power").value = s.virtual_machine.power_policy;
+    navios("bus").value = s.virtual_machine.storage_bus;
+    navios("network").value = s.security.network_policy;
+    navios("channel").value = s.updates.channel;
+    navios("maint").value = s.updates.maintenance_schedule;
+    navios("desktop").checked = !!s.navi_os.desktop_on_demand;
+    navios("clipboard").checked = !!s.security.clipboard_enabled;
+    navios("telemetry").checked = !!s.security.telemetry_enabled;
+    navios("auto-sec").checked = !!s.updates.auto_security_updates;
+    navios("auto-snap").checked = !!s.recovery.auto_recovery_snapshots;
+    navios("auto-rb").checked = !!s.recovery.auto_rollback;
+    navios("effective").textContent = "Navi OS " + eff.navi_os_version + " (T3 OS " + eff.upstream_t3os_version + ") · Profile: " + s.navi_os.profile + " · Network: " + s.security.network_policy + " · Channel: " + s.updates.channel;
+    navios("unsupported").textContent = "Unsupported on " + eff.platform + ": " + eff.unsupported_options.map(u => u.option).join(", ");
+  }
+  async function refreshOs() {
+    try {
+      applyOs(await rpc("windows_vm_os_settings"));
+    } catch(e) { navios("effective").textContent = e.message; }
+  }
+  navios("details").ontoggle = () => { if (navios("details").open) refreshOs(); };
+  navios("save").onclick = async () => {
+    navios("save").disabled = true;
+    try {
+      const next = JSON.parse(JSON.stringify(lastOsSettings || {}));
+      next.virtual_machine = Object.assign({}, next.virtual_machine, {power_policy: navios("power").value, storage_bus: navios("bus").value});
+      next.navi_os = Object.assign({}, next.navi_os, {profile: navios("profile").value, desktop_on_demand: navios("desktop").checked});
+      next.security = Object.assign({}, next.security, {network_policy: navios("network").value, clipboard_enabled: navios("clipboard").checked, telemetry_enabled: navios("telemetry").checked});
+      next.updates = Object.assign({}, next.updates, {channel: navios("channel").value, auto_security_updates: navios("auto-sec").checked, maintenance_schedule: navios("maint").value});
+      next.recovery = Object.assign({}, next.recovery, {auto_recovery_snapshots: navios("auto-snap").checked, auto_rollback: navios("auto-rb").checked});
+      const res = await rpc("windows_vm_os_settings_save", next);
+      applyOs(res.effective);
+      navios("message").textContent = res.restart_required ? "Navi OS settings saved. Restart VM to apply: " + res.restart_required_fields.join(", ") : "Navi OS settings saved.";
+    } catch(e) { navios("message").textContent = e.message; }
+    finally { navios("save").disabled = false; }
   };
   new MutationObserver(()=>{if(settings.open)refresh();}).observe(settings,{attributes:true,attributeFilter:["open"]});
 });
