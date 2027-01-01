@@ -426,6 +426,18 @@ pub fn resolve(executable: &str, launch_dirs: &[String]) -> Result<String> {
 // Launch PATH and pane environment (BUG-070/072)
 // ---------------------------------------------------------------------------
 
+/// Ask the login shell for its PATH. Its profile must find the system tools:
+/// without `gettext`, Fedora's PackageKit "command not found" hook calls itself
+/// until the memory is full, and outlives this process.
+#[cfg(unix)]
+fn login_path_command(shell: &str, inherited: &str, system: &str) -> Command {
+    let mut command = Command::new(shell);
+    command
+        .args(["-lc", "printf %s \"$PATH\""])
+        .env("PATH", format!("{inherited}:{system}").trim_start_matches(':'));
+    command
+}
+
 /// The daemon's computed launch PATH as an ordered, deduplicated dir list.
 /// Sources, in precedence order: the user's login PATH (per-user dirs first),
 /// NAVI_USER_PATH_DEFAULT, ~/.local/bin, then NAVI_SYSTEM_PATH.
@@ -443,7 +455,11 @@ pub fn launch_path_dirs() -> Vec<String> {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "/bin/bash".into());
         let login_path = run_timeout(
-            Command::new(&shell).args(["-lc", "printf %s \"$PATH\""]),
+            &mut login_path_command(
+                &shell,
+                &std::env::var("PATH").unwrap_or_default(),
+                &system,
+            ),
             SHELL_TIMEOUT,
         )
         .ok()
@@ -1225,6 +1241,19 @@ pub fn strip_ansi(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn login_shell_finds_system_tools_without_an_inherited_path() {
+        for inherited in ["", "/navi-empty"] {
+            let mut command = login_path_command("/bin/bash", inherited, "/usr/bin:/bin");
+            let out = run_timeout(&mut command, Duration::from_secs(10)).unwrap();
+            let path = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(out.status.success());
+            assert!(path.split(':').any(|dir| dir == "/usr/bin"), "{path}");
+            assert!(path.contains(inherited), "{path}");
+        }
+    }
 
     #[test]
     fn uuid_is_v4_shaped() {
