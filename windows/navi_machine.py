@@ -27,6 +27,7 @@ here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 
 import computer
+import watch
 
 SCRIPT = 65536
 LOG = 2 * 1024**2
@@ -353,6 +354,10 @@ class Machine:
         op = request["op"]
         if op == "window":
             return dict(shown=show_window(self.pid, bool(request["show"]), 2))
+        if op == "watch":
+            if self.stopping or not self.channel.ready.is_set():
+                return dict(screens=[])
+            return computer.look(self.channel.ask, request["watch"], projects(self.root))
         project = valid(request["project"])
         wait = min(MAX_WAIT, max(0, float(request.get("wait", 0))))
         if op != "stop":
@@ -495,7 +500,8 @@ def main():
     import t3_browser
     root = t3_browser.root
     parser = argparse.ArgumentParser(prog="navid vm os", allow_abbrev=False)
-    parser.add_argument("command", choices=("run", "screen", "read", "stop", "projects", "show", "hide", "history", "state"))
+    parser.add_argument("command", choices=("run", "screen", "read", "stop", "projects", "show", "hide", "watch",
+                                            "history", "state"))
     parser.add_argument("--project-id")
     parser.add_argument("--id")
     parser.add_argument("--wait", type=float, default=45)
@@ -515,6 +521,9 @@ def main():
         if reply is None:
             raise RuntimeError("Navi OS is not running")
         return reply
+    if opts.command == "watch":
+        return watch.watch(lambda wanted: call(root, dict(op="watch", watch=wanted), 90),
+                           lambda: started(root, MAX_WAIT))
     if opts.command == "run":
         script = sys.stdin.buffer.read(SCRIPT + 1).decode("utf-8")
         return run(root, opts.project_id, wait, op="run", script=script)

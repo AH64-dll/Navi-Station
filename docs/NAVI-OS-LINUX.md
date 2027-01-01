@@ -32,11 +32,12 @@ Sandbox workspaces never get these tools.
 | `navid vm os start`, `shutdown` | Turns it on, or shuts it down and saves |
 | `navid vm os start --recover` or `--rollback` | After a crash: keeps the interrupted session, or returns to the last save |
 | `navid vm os history` | Lists what agents ran |
+| `navid vm os watch` | Shows the desktop and every agent's screen in your browser. The same as the **Navi OS** button |
 | `navid vm os show` | Opens its screen. Needs `virt-viewer` or `tigervnc` |
 | `navid vm pause`, `resume` | Stops or allows new work |
 | `navid vm os-settings` | Shows settings. `--config` changes them. `not_applied` lists those without an effect |
 
-There is no page for Navi OS in the Linux Station window yet.
+Settings for the machine are only in the commands above.
 
 ## How it works
 

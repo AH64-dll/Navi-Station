@@ -48,6 +48,9 @@ async function run(){
     assert.equal(q('workspace-badge').dataset.mode,'personal');
     q('account-links').querySelector('button').click();await settle();
     assert.equal(q('toast').textContent,'Choose Attach in the target tab.');
+    q('navi-os-btn').click();await settle();
+    assert.equal(queued.filter(x=>x.request?.op==='navi_os_watch').length,1);
+    assert.equal(q('toast').textContent,'Navi OS opens in your browser.');
     scope=null; w.navi.push(status()); await settle();
     assert.equal(q('workspace-badge').dataset.mode,'unknown');
     assert(!errors.length,errors.join('; '));

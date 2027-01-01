@@ -5515,6 +5515,10 @@ element('account-links').onclick=async event=>{
 };
 element('settings-button').onclick=()=>openSettings();
 element('settings-cancel').onclick=()=>dialog.close();
+element('navi-os-btn').onclick=async()=>{
+  try { await rpc('navi_os_watch',{}); toast('Navi OS opens in your browser.'); }
+  catch (error) { toast(error.message); }
+};
 const ocSessionsBtn=element('oc-sessions-btn');
 const ocSessionsDrawer=element('oc-sessions-drawer');
 const ocSessionsList=element('oc-sessions-list');

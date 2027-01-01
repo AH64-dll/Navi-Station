@@ -42,6 +42,7 @@ import overlay
 import preflight
 import station
 import tuning
+import watch
 from console_disk import ConsoleDisk
 
 here = Path(__file__).resolve().parent
@@ -510,6 +511,10 @@ class Machine:
 
     def handle(self, request):
         op = request["op"]
+        if op == "watch":
+            if self.stopping or not self.channel.ready.is_set():
+                return dict(screens=[])
+            return computer.look(self.channel.ask, request["watch"], projects(self.root))
         project = valid(request["project"])
         wait = min(MAX_WAIT, max(0, float(request.get("wait", 0))))
         if op != "stop":
@@ -952,8 +957,8 @@ def show(root):
 
 def main(root, binary, rust, commands, arguments):
     parser = argparse.ArgumentParser(prog="navid vm os", allow_abbrev=False)
-    parser.add_argument("command", choices=("run", "screen", "read", "stop", "projects", "history", "state", "start", "shutdown",
-                                            "show", "link", "unlink", "start-job", "serve", "job"))
+    parser.add_argument("command", choices=("run", "screen", "read", "stop", "projects", "history", "state", "start",
+                                            "shutdown", "show", "watch", "link", "unlink", "start-job", "serve", "job"))
     parser.add_argument("--project-id")
     parser.add_argument("--id")
     parser.add_argument("--task")
@@ -992,6 +997,9 @@ def main(root, binary, rust, commands, arguments):
         return dict(current(root), disk=os_image.status(root))
     if command == "show":
         return show(root)
+    if command == "watch":
+        return watch.watch(lambda wanted: call(root, dict(op="watch", watch=wanted), 90),
+                           lambda: start(root, binary, MAX_WAIT))
     if command == "serve":
         return serve(root, opts.recovery)
     if command == "start":

@@ -17,6 +17,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
+import urllib.request
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("part", choices=("agents", "screens", "pages", "jobs", "recovery"))
@@ -91,6 +93,23 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             if "still starting" not in text:
                 return text
         raise AssertionError("Navi OS did not start")
+
+    def watch():
+        """What the owner's page shows: each title, whether it is a light browser, and its image."""
+        page = subprocess.Popen([navid, "vm", "os", "watch"], env=dict(env, BROWSER="true"), stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True)
+        try:
+            address = next(line for line in page.stderr if "http://" in line).split()[-1]
+
+            def get(name):
+                with urllib.request.urlopen(address + name, timeout=60) as reply:
+                    return reply.read()
+            rows = json.loads(get("list"))["screens"]
+            return {r["title"]: (r["light"], get("view?" + urllib.parse.urlencode(dict(id=r["id"])))) for r in rows}
+        finally:
+            page.terminate()
+            page.wait(20)
+            page.stderr.close()
 
     def shut_down():
         check(cli("os", "shutdown", "--wait", "200")["state"] == "stopped", "Navi OS did not shut down")
@@ -241,6 +260,18 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             rows = json.dumps(cli("os", "history"), ensure_ascii=False)
             check("[screen main]; open http" in rows and "عمرو" not in rows and "hunter2" not in rows, rows[:600])
 
+            # Blood 0.1.14 loses the next page when a page uses cookies or waits for a reply while it is left.
+            run(shop, "cat > leave.html <<'X'\n<a href=form.html>Go on</a><script>addEventListener('pagehide', () => {"
+                "document.cookie = 'left=1'; const r = new XMLHttpRequest; r.open('GET', 'form.html', false); r.send()})"
+                "</script>\nX")
+            text = screen(shop, screen="leave", open=f"{address}/leave.html")[0]
+            text, _, failed = timed("Leave a page with a link", lambda: act(shop, text, {"click": {"name": "Go on"}},
+                                                                            {"click": {"name": "Book now"}}, screen="leave"))
+            check(not failed and "Navi's browser" in text and "DONE" in text, text)
+            shown = watch()
+            check(shown["Web Shop!: leave"][0] and len(shown["Web Shop!: leave"][1]) > 1000, shown.keys())
+            screen(shop, screen="leave", close=True)
+
             # A script that never ends: the page moves to Chrome, and so does the site from then on.
             run(shop, "echo '<button onclick=\"while(!window.chrome){}\">Loop</button>' > loop.html")
             text = screen(shop, screen="loop", open=f"{address}/loop.html")[0]
@@ -320,6 +351,10 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             link.wait(20)
             print("Replies on one link:", order)
             check([n for n, _ in order] == [1, 3, 2] and order[1][1] < 3, "one agent held up another")
+
+            shown = timed("The owner's page with every screen", watch)
+            check({"Web Shop!: main", *(f"Web Shop!: agent-{n}" for n in range(4))} <= shown.keys(), shown.keys())
+            check(not any(light or image[:2] != b"\xff\xd8" for light, image in shown.values()), "no live image")
 
             # The same program opens on both screens, and projects do not see each other's screens.
             for name in ("one", "two"):

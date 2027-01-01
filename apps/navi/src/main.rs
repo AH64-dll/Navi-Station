@@ -1306,6 +1306,19 @@ impl App {
                 background_vm(&["console", "--persistent", "--hidden", "--confirm"])?;
                 Ok(json!({"starting":true}))
             }
+            // A page in the owner's browser that shows the desktop and every agent's screen. It turns Navi OS on.
+            "navi_os_watch" if self.workspace_profile.is_none() && !self.isolated => {
+                #[cfg(windows)]
+                background_vm(&["os", "watch"])?;
+                #[cfg(unix)]
+                {
+                    let quiet = std::process::Stdio::null;
+                    let mut page = connect::vm_command()?.args(["os", "watch"]).stdin(quiet()).stdout(quiet()).stderr(quiet())
+                        .spawn().map_err(|e| format!("Navi OS: {e}"))?;
+                    std::thread::spawn(move || page.wait());
+                }
+                Ok(json!({"opened":true}))
+            }
             // A one-off job an agent added. It waits for a free machine and records its result.
             "vm_job_start" if self.workspace_profile.is_none() => {
                 let task = p["task"].as_str().unwrap_or_default();

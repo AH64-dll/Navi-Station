@@ -267,6 +267,13 @@ def free_mib():
     return 0
 
 
+def photo(display):
+    """What a screen shows now, without the driver."""
+    done = subprocess.run(["import", "-display", display, "-window", "root", "-quality", "60", "jpeg:-"],
+                          capture_output=True, timeout=8)
+    return dict(image=base64.b64encode(done.stdout).decode(), mime="image/jpeg") if done.stdout else {}
+
+
 class Screen:
     def __init__(self, number, folder):
         self.number = number
@@ -543,6 +550,19 @@ e.type == 'password' ? null : e.tagName == 'SELECT' ? (e.selectedOptions[0]?.lab
 # The project's own pages on this machine can be small, and they do not check the browser.
 THIN = """(text => !/^(localhost|127[.]|10[.]|192[.]168[.]|\\[)/.test(location.hostname)
 && text.length < (document.scripts.length ? 200 : 50))((document.body?.innerText ?? '').trim())"""
+# Blood 0.1.14 loses the next page when a page uses its cookies or a synchronous request while it is left, as GitHub and
+# YouTube do. So a page cannot do that in this moment. Fixed in Blood's source after 0.1.14: remove it with the next version.
+LEAVING = """(key => {
+  if (window[key]) return
+  const open = XMLHttpRequest.prototype.open
+  const leave = () => {
+    Object.defineProperty(document, 'cookie', {configurable: true, get: () => '', set() {}})
+    XMLHttpRequest.prototype.open = function (method, url) { return open.call(this, method, url) }
+    setTimeout(() => { delete document.cookie; XMLHttpRequest.prototype.open = open })
+  }
+  for (const event of ['pagehide', 'visibilitychange', 'unload']) addEventListener(event, leave, true)
+  Object.defineProperty(window, key, {value: true})
+})(Symbol.for('navi'))"""
 
 
 def nodes(tree):
@@ -605,6 +625,7 @@ class Page:
         self.number = 0
         self.seen = {}
         self.address = None
+        self.last = None  # The newest image that the agent got.
         self.log = tempfile.NamedTemporaryFile(dir=RUNTIME, prefix="page-")
         env = {k: os.environ[k] for k in ("HOME", "USER", "LANG", "PATH", "XDG_RUNTIME_DIR") if k in os.environ}
         self.tool = Tool(blood(), dict(env, BLOOD_BROWSER_NO_UPDATE_NOTIFIER="1", DO_NOT_TRACK="1"), self.log.name)
@@ -654,6 +675,7 @@ class Page:
         begun, last, same = time.monotonic(), None, 0
         while time.monotonic() - begun < (8 if opened else 2.5):
             try:
+                self.call("evaluate", expression=LEAVING)
                 tree, _ = self.call("tree", limit=64000)
                 thin = opened and self.call("evaluate", expression=THIN)[0].strip() == "true"
             except Problem:  # The page is being replaced.
@@ -670,6 +692,7 @@ class Page:
         if not isinstance(action, dict) or len(action) != 1:
             raise Problem("Each action must be an object with exactly one field")
         kind, target = next(iter(action.items()))
+        self.call("evaluate", expression=LEAVING)  # An earlier step may have opened another page.
         if kind in ("click", "set"):
             rows = self.rows()
             indent, number, role, name, rest = row = target_row(rows, target, self.seen, kind == "set")
@@ -706,7 +729,7 @@ class Page:
         raise Problem(f"Navi's browser has no {kind!r} action. Use click, set, key, scroll or expect. Otherwise: {CHROME}.")
 
     def open(self, address, wait):
-        """Open in a new tab and close the old one. Blood 0.1.14 can hang when it leaves a busy page, such as YouTube."""
+        """Open in a new tab and close the old one, so a page that does not open leaves the old one as it was."""
         old = next((t for now, t, title in self.tabs() if now and title != "about:blank"), None)
         if old:
             self.call("tabs", action="open")
@@ -723,6 +746,7 @@ class Page:
 
     def press(self, keys):
         for key in str(keys).split():
+            self.call("evaluate", expression=LEAVING)
             if script := {"alt+left": "history.back()", "alt+right": "history.forward()", "f5": "location.reload()",
                           "ctrl+r": "location.reload()"}.get(key.lower()):
                 self.call("evaluate", expression=f"setTimeout(() => {script}, 0), 1")
@@ -795,7 +819,8 @@ class Page:
         reply = dict(text="\n".join([*text, shorten(shown, PAGE_ROWS)]), failed=failed)
         if request.get("image", True):
             try:
-                reply.update(self.picture())
+                self.last = self.picture()
+                reply.update(self.last)
             except Problem:
                 if self.dead:
                     raise
@@ -906,7 +931,26 @@ class Desk:
         used = {int(p.name[1:]) for p in Path("/tmp/.X11-unix").glob("X*") if p.name[1:].isdigit()}
         return used | self.pending
 
+    def watch(self, wanted):
+        """For the owner: all screens, or the image of one. This does not keep a screen open or make its agent wait."""
+        with self.lock:
+            rows = {f"{kind}/{project}/{name}": (project, name, item)
+                    for kind, items in (("screen", self.screens), ("page", self.pages))
+                    for (project, name), item in items.items() if not item.dead}
+        if not wanted:
+            desktop = [dict(id="desktop")] if Path("/tmp/.X11-unix/X99").exists() else []
+            return dict(screens=desktop + [dict(id=key, project=project, name=name, light=isinstance(item, Page))
+                                           for key, (project, name, item) in sorted(rows.items())])
+        if wanted == "desktop":
+            return photo(":99")
+        if wanted not in rows:
+            return {}
+        item = rows[wanted][2]
+        return item.last or {} if isinstance(item, Page) else photo(item.display)
+
     def handle(self, request):
+        if "watch" in request:
+            return self.watch(request["watch"])
         project, name = request["project"], request.get("screen") or "main"
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name):
             raise Problem("screen must be a short name of letters, digits, - and _")

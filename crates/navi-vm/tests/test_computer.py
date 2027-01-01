@@ -1,12 +1,16 @@
 """Computer use in Navi OS: what the PC checks and what the guest makes of a view."""
 import json
 import sys
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import computer
 import guest_desktop
+import watch
 
 PROJECT = "prj-0123abcd"
 
@@ -49,6 +53,45 @@ class Host(unittest.TestCase):
         for image, mime in (("QUJD", "text/html"), ("<script>", "image/png"), (5, "image/png")):
             reply, _, _ = self.serve({}, dict(text="x", image=image, mime=mime))
             self.assertEqual(reply, dict(text="x", failed=False))
+
+    def test_the_owner_sees_the_desktop_and_every_screen(self):
+        rows = [dict(id="desktop"), dict(id=f"page/{PROJECT}/main", project=PROJECT, name="main", light=True),
+                dict(id="screen/other/x", project="other", name="x"), "wrong"]
+        answers = [dict(missing=True), dict(ready=True), dict(screens=rows), dict(image="QUJD", mime="text/html")]
+        names = {PROJECT: dict(name="Web Shop", folder="shop")}
+        shown = computer.look(lambda message, timeout: answers.pop(0), "", names)
+        self.assertEqual([(s["title"], s["light"]) for s in shown["screens"]],
+                         [("Navi OS desktop", False), ("Web Shop: main", True)])
+        self.assertEqual(computer.look(lambda message, timeout: answers.pop(0), "desktop", names), {})
+        with self.assertRaises(ValueError):  # Agents cannot ask for it.
+            computer.check(dict(watch=""))
+
+    def test_the_watch_page_needs_its_private_address(self):
+        def ask(wanted):
+            if wanted == "broken":
+                raise RuntimeError("Navi OS did not answer")
+            return dict(image="QUJD", mime="image/jpeg") if wanted == "desktop" else {} if wanted else dict(screens=[], note="x")
+
+        def get(address, **headers):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(address, headers=headers), timeout=10) as reply:
+                    return reply.status, reply.headers["Content-Type"], reply.read()
+            except urllib.error.HTTPError as error:
+                with error:
+                    return error.code, None, None
+        with watch.server(ask) as http:
+            threading.Thread(target=http.serve_forever, daemon=True).start()
+            try:
+                self.assertIn(b"Navi OS", get(http.address)[2])
+                self.assertEqual(json.loads(get(http.address + "list")[2]), dict(screens=[], note="x"))
+                self.assertEqual(get(http.address + "view?id=desktop"), (200, "image/jpeg", b"ABC"))
+                origin = http.address.rsplit("/", 2)[0]
+                for address in (origin + "/", origin + "/wrong/list", http.address + "view?id=gone",
+                                http.address + "view?id=broken", http.address + "other"):
+                    self.assertEqual(get(address)[0], 404, address)
+                self.assertEqual(get(http.address + "list", Host="example.com")[0], 404)
+            finally:
+                http.shutdown()
 
 
 class Guest(unittest.TestCase):
