@@ -17,9 +17,9 @@ jobs:
         run: |
           python3 -I -B crates/navi-vm/navi-os/build/build_image.py \
             --output "$RUNNER_TEMP/sec-out" --profile sandbox
-          python3 -I -B -m unittest \
-            crates/navi-vm/navi-os/tests/test_navi_os.py \
-            -k "sanitizer or security or isolation" -v
+          python3 -I -B -m unittest discover \
+            -s crates/navi-vm/navi-os/tests -p test_navi_os.py \
+            -k sanitizer -k security -k isolation -v
       - name: Verify no private keys or local Acer IDs in Navi OS sources
         run: |
           ! grep -rnE "BEGIN [A-Z ]*PRIVATE KEY|tskey-(auth|client)-" crates/navi-vm/navi-os/rootfs crates/navi-vm/navi-os/overrides crates/navi-vm/guest

@@ -17,6 +17,7 @@ jobs:
           persist-credentials: false
       - name: Build and test navi-vm Rust + Python controllers
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-utils
           python3 -m pip install pycdlib
           cargo test --locked -p navi-vm
           PYTHONPATH=crates/navi-vm/python NAVI_VM_BINARY="$PWD/target/debug/navi-vm" \

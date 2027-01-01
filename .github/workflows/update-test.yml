@@ -19,6 +19,6 @@ jobs:
           persist-credentials: false
       - name: Exercise expired metadata, corrupt payload, failed health check, migration rollback and A/B recovery
         run: |
-          python3 -I -B -m unittest \
-            crates/navi-vm/navi-os/tests/test_navi_os.py \
+          python3 -I -B -m unittest discover \
+            -s crates/navi-vm/navi-os/tests -p test_navi_os.py \
             -k "Phase11To14Tests" -v
