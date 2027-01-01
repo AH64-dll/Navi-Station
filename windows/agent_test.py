@@ -45,7 +45,7 @@ def mcp(pid, other):
     replies = {r["id"]:r for r in map(json.loads,out.stdout.splitlines())}
     assert set(replies) == set(range(1,11)), str(replies)[:300]
     assert {t["name"] for t in replies[2]["result"]["tools"]} == {
-        "navi_progress", "navi_track_task", "navi_report_progress", "navi_run_in_vm", "navi_vm_result", "navi_os_run", "navi_os_output"}
+        "navi_progress", "navi_track_task", "navi_report_progress", "navi_run_in_vm", "navi_vm_result", "navi_os_run", "navi_os_output", "navi_os_computer"}
     for i in range(3,11):
         assert replies[i]["result"]["isError"] == (6 <= i <= 9), str(replies[i])[:300]
     # The job starts by itself, and only the same project can read it back.

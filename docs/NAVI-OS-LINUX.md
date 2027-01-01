@@ -19,6 +19,7 @@ Changes are saved under `~/.local/share/navi/t3`. To keep them elsewhere, set `N
 | Tool | Use |
 |---|---|
 | `navi_os_run`, `navi_os_output` | Commands in the machine that stays on. It starts with the first command, keeps files and programs, and has internet |
+| `navi_os_computer` | A private screen to see and use web pages and programs with windows. See [Screens for agents](NAVI-OS-SCREENS.md) |
 | `navi_run_in_vm`, `navi_vm_result` | One Bash or Python script in an offline machine that is deleted afterwards |
 
 Sandbox workspaces never get these tools.
@@ -47,7 +48,7 @@ There is no page for Navi OS in the Linux Station window yet.
 ## Test
 
 ~~~sh
-for part in agents jobs recovery; do
+for part in agents screens jobs recovery; do
   python3 -B crates/navi-vm/tests/linux_machine_live.py $part --navid target/dist/navid --image navi-os-0.1.1.qcow2 --work /folder/with/space
 done
 ~~~

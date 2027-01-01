@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
 
         def ask(self, request, timeout):
             self.sent.append(request)
+            if request["op"] == "screen":
+                return dict(text=request["folder"], image="QUJD", mime="image/jpeg")
             return dict(running=request["op"] == "run", exit=None, stopped=False, elapsed_ms=5, output="x" * 300000)
 
         def close(self):
@@ -68,6 +70,14 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
     reply = ask(op="run", project=SHOP, script="ls", wait=1)
     assert len(reply["output"]) == 200000 and machine.channel.sent[-1]["folder"] == "web-shop"
     ident = reply["command"]
+    # Screens carry the project too, and the history has no typed text.
+    look = dict(open="xterm", actions=[dict(type=dict(row=1, value="secret"))])
+    reply = ask(op="screen", project=SHOP, request=look, wait=1)
+    assert reply == dict(text="web-shop", failed=False, image="QUJD", mime="image/jpeg"), reply
+    assert machine.channel.sent[-1]["project"] == SHOP
+    refused(lambda: ask(op="screen", project=SHOP, request=dict(project=OTHER), wait=1), "Unknown or wrong value")
+    entry = m.history(root)[0]
+    assert "open xterm" in entry["script"] and "secret" not in json.dumps(entry) and entry["exit"] == 0, entry
     refused(lambda: ask(op="read", project=OTHER, command=ident), "no longer available")
     refused(lambda: ask(op="stop", project=OTHER, command=ident), "no longer available")
     refused(lambda: ask(op="run", project="prj-0000000f", script="ls"), "Unknown project")
@@ -78,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
     (root / ".paused").unlink()
     assert ask(op="stop", project=SHOP, command=ident)["command"] == ident
     log = m.history(root)
-    assert [e["script"] for e in log] == ["ls"] and log[0]["project"] == SHOP
+    assert [e["script"] for e in log][1:] == ["ls"] and log[1]["project"] == SHOP
     # A program that does not know the key gets nothing.
     info = json.loads((root / "machine.key").read_text())
     from multiprocessing import AuthenticationError
@@ -96,10 +106,10 @@ with tempfile.TemporaryDirectory(prefix="Navi permission ") as tmp:
     def station(op, **_):
         return dict(projects=[dict(id="prj-0000000a", name="New")]) if op == "status" else {}
     with patch("os_image.find", return_value=root), patch.object(m, "station", station):
-        refused(lambda: m.run(root, "prj-0000000b", "ls", 0), "Unknown project")
-        assert m.run(root, "prj-0000000a", "ls", 0) == {"starting": True}
+        refused(lambda: m.run(root, "prj-0000000b", 0, op="run", script="ls"), "Unknown project")
+        assert m.run(root, "prj-0000000a", 0, op="run", script="ls") == {"starting": True}
         assert m.projects(root)["prj-0000000a"]["folder"] == "new"
     with patch("os_image.find", return_value=None):
-        refused(lambda: m.run(root, OTHER, "ls", 1), "not installed")
+        refused(lambda: m.run(root, OTHER, 1, op="run", script="ls"), "not installed")
     assert t3_browser.current(True) == {"state": "stopped"}
 print("Navi OS access passed: projects, internet setting, pausing, project separation and private access")

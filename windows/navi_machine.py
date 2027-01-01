@@ -26,6 +26,8 @@ import uuid
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 
+import computer
+
 SCRIPT = 65536
 LOG = 2 * 1024**2
 MAX_WAIT = 600
@@ -373,6 +375,11 @@ class Machine:
             record(self.root, dict(id=ident, project=project, at=int(time.time()), script=script[:2000]))
             message = dict(op="run", id=ident, script=script, wait=wait,
                            folder=projects(self.root)[project]["folder"])
+        elif op == "screen":
+            if not self.channel.ready.wait(wait):
+                return dict(starting=True)
+            return computer.serve(self.channel.ask, project, projects(self.root)[project]["folder"],
+                                  request["request"], lambda entry: record(self.root, entry))
         elif op in ("read", "stop"):
             ident = request["command"]
             if self.owners.get(ident) != project:
@@ -463,7 +470,8 @@ def call_alive(root):
     return t3_browser.current(True)["state"] == "running"
 
 
-def run(root, project, script, wait):
+def run(root, project, wait, **request):
+    """Send a command or a screen request, and turn the machine on first if needed."""
     valid(project)
     import os_image
     if not os_image.find(root):
@@ -478,7 +486,8 @@ def run(root, project, script, wait):
     start = time.monotonic()
     started(root, wait)
     left = max(0, wait - (time.monotonic() - start))
-    reply = call(root, dict(op="run", project=project, script=script, wait=left), left + 60)
+    limit = left + (60 if request["op"] == "run" else 3 * computer.LONGEST)
+    reply = call(root, dict(request, project=project, wait=left), limit)
     return reply or dict(starting=True)
 
 
@@ -486,7 +495,7 @@ def main():
     import t3_browser
     root = t3_browser.root
     parser = argparse.ArgumentParser(prog="navid vm os", allow_abbrev=False)
-    parser.add_argument("command", choices=("run", "read", "stop", "projects", "show", "hide", "history", "state"))
+    parser.add_argument("command", choices=("run", "screen", "read", "stop", "projects", "show", "hide", "history", "state"))
     parser.add_argument("--project-id")
     parser.add_argument("--id")
     parser.add_argument("--wait", type=float, default=45)
@@ -508,7 +517,10 @@ def main():
         return reply
     if opts.command == "run":
         script = sys.stdin.buffer.read(SCRIPT + 1).decode("utf-8")
-        return run(root, opts.project_id, script, wait)
+        return run(root, opts.project_id, wait, op="run", script=script)
+    if opts.command == "screen":
+        request = computer.check(json.loads(sys.stdin.buffer.read(computer.LIMIT + 1)))
+        return run(root, opts.project_id, wait, op="screen", request=request)
     if not re.fullmatch(r"[0-9a-f]{12}", opts.id or ""):
         parser.error("Choose --id")
     reply = call(root, dict(op=opts.command, project=opts.project_id, command=opts.id, wait=wait), wait + 60)

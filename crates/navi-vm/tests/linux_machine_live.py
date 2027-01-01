@@ -2,7 +2,7 @@
 
     python3 -B linux_machine_live.py PART --navid target/dist/navid --image navi-os.qcow2 --work DIR
 
-PART is agents, jobs or recovery. Each uses its own Station and VM folder, so
+PART is agents, screens, jobs or recovery. Each uses its own Station and VM folder, so
 they can run at the same time if there is enough memory. The disk is only read.
 """
 import argparse
@@ -19,7 +19,7 @@ import threading
 import time
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("part", choices=("agents", "jobs", "recovery"))
+parser.add_argument("part", choices=("agents", "screens", "jobs", "recovery"))
 parser.add_argument("--navid", type=Path, required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--work", type=Path, required=True, help="an existing folder with several GB free")
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
         check((done.returncode == 0) == ok, done.stderr or done.stdout)
         return json.loads(done.stdout) if ok else done.stderr
 
-    def tool(project, name, **arguments):
+    def result(project, name, **arguments):
         messages = [
             dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18", capabilities={},
                                                         clientInfo=dict(name="test", version="1"))),
@@ -67,7 +67,23 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             dict(id=2, method="tools/call", params=dict(name=name, arguments=arguments))]
         out = subprocess.run([navid, "mcp", "--project-id", project], env=env, timeout=240, capture_output=True,
                              input="".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages).encode()).stdout
-        return next(m for m in map(json.loads, out.splitlines()) if m.get("id") == 2)["result"]["content"][0]["text"]
+        return next(m for m in map(json.loads, out.splitlines()) if m.get("id") == 2)["result"]
+
+    def tool(project, name, **arguments):
+        return result(project, name, **arguments)["content"][0]["text"]
+
+    def screen(project, **arguments):
+        """What an agent gets from one use of its screen: the text, the image and whether it failed."""
+        for _ in range(8):
+            reply = result(project, "navi_os_computer", **arguments)
+            text = reply["content"][0]["text"]
+            if "still starting" not in text:
+                return text, reply["content"][1:], reply["isError"]
+        raise AssertionError("Navi OS did not start")
+
+    def act(project, text, *actions, **more):
+        view = int(re.search(r"Current view (\d+)", text).group(1))
+        return screen(project, view=view, actions=list(actions), **more)
 
     def run(project, command, **more):
         for _ in range(8):
@@ -167,6 +183,94 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             check(rows[0]["script"] == "cat note" and rows[0]["exit"] == 0, rows[:2])
             shut_down()
             print("PASS agents")
+
+        if opts.part == "screens":
+            # Nothing is prepared: the first use starts the machine and fetches the pinned driver.
+            page = ("<title>Form</title><form onsubmit=\"event.preventDefault();document.title='DONE '+n.value+'|'+b.checked"
+                    "+'|'+r.value\"><label>Name <input id=n></label><label><input type=checkbox id=b> Breakfast</label>"
+                    "<label>Room <select id=r><option>Single<option>Double</select></label><button>Book now</button></form>")
+            # A program that refuses a second instance on the same message bus, as most GNOME programs do.
+            single = ("import gi; gi.require_version('Gtk','3.0'); from gi.repository import Gtk\n"
+                      "a=Gtk.Application(application_id='org.navi.Single')\n"
+                      "def go(a):\n w=Gtk.ApplicationWindow(application=a,title='Single'); w.add(Gtk.Button(label='Only me')); "
+                      "w.show_all()\na.connect('activate',go); a.run()\n")
+            run(shop, f"cat > form.html <<'X'\n{page}\nX\ncat > single.py <<'X'\n{single}X\n"
+                "sudo apt-get update -qq; sudo apt-get install -y -qq gir1.2-gtk-3.0", wait_seconds=150)
+            folder = "file:///home/pilot/Code/web-shop"
+            text, image, failed = timed("First screen, including the driver", lambda: screen(shop, open=f"{folder}/form.html"))
+            check(not failed and '"Book now"' in text, text)
+            check(image and image[0]["type"] == "image" and image[0]["mimeType"] == "image/jpeg", "no image")
+
+            def fill(text, name, **more):
+                return act(shop, text, {"set": {"name": "Name", "value": name}}, {"click": {"name": "Breakfast"}},
+                           {"set": {"name": "Room", "value": "Double"}}, {"click": {"name": "Book now"}}, **more)
+            text, _, failed = timed("Fill in and send a form", lambda: fill(text, "Amr é 中文 عمرو"))
+            check("DONE Amr é 中文 عمرو|true|Double" in text, text)
+            _, image, _ = timed("Look again", lambda: screen(shop))
+            print("Image", len(image[0]["data"]) * 3 // 4, "bytes, rows", len(text), "characters")
+            check(not timed("Look without an image", lambda: screen(shop, image=False))[1], "image was sent")
+            # The driver clears a dropdown that already has the wanted option, so Navi leaves that step out.
+            text = act(shop, screen(shop)[0], {"set": {"name": "Room", "value": "Double"}}, {"click": {"name": "Book now"}})[0]
+            check("|Double" in text and 'chosen="Double"' in text, text)
+            text, _, failed = screen(shop, view=1, actions=[{"click": {"name": "Book now"}}])
+            check(failed and "No actions sent" in text, "an old view was accepted")
+
+            # Agents that work at the same time, each on its own screen.
+            done = {}
+
+            def agent(n):
+                text, _, _ = screen(shop, screen=f"agent-{n}", open=f"{folder}/form.html")
+                done[n] = fill(text, f"agent {n}", screen=f"agent-{n}")[0]
+            threads = [threading.Thread(target=agent, args=(n,)) for n in range(4)]
+
+            def together():
+                [t.start() for t in threads]
+                [t.join() for t in threads]
+            timed("Four agents at once, each opens and sends a form", together)
+            check(all(f"DONE agent {n}|true|Double" in done.get(n, "") for n in range(4)), done)
+            print("Guest memory", run(shop, "free -m | awk '/Mem/{print $3\" MB used\"}'").split("\n")[-2])
+
+            # Subagents share one link to Navi. A long command of one must not hold up the others.
+            messages = [dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18", capabilities={},
+                                                                    clientInfo=dict(name="test", version="1"))),
+                        dict(method="notifications/initialized"),
+                        dict(id=2, method="tools/call", params=dict(name="navi_os_run", arguments=dict(command="sleep 6"))),
+                        dict(id=3, method="tools/call", params=dict(name="navi_os_computer", arguments=dict(screen="agent-1")))]
+            link = subprocess.Popen([navid, "mcp", "--project-id", shop], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            link.stdin.write("".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages).encode())
+            link.stdin.close()
+            begun = time.monotonic()
+            order = [(json.loads(line)["id"], round(time.monotonic() - begun, 1)) for line in link.stdout]
+            link.wait(20)
+            print("Replies on one link:", order)
+            check([n for n, _ in order] == [1, 3, 2] and order[1][1] < 3, "one agent held up another")
+
+            # The same program opens on both screens, and projects do not see each other's screens.
+            for name in ("one", "two"):
+                check("Only me" in screen(shop, screen=name, open="python3 single.py")[0], f"no window on screen {name}")
+            check("No window is open" in screen(second)[0], "another project saw this screen")
+
+            # Typed text stays out of the owner's history, and pausing works here too.
+            rows = json.dumps(cli("os", "history"), ensure_ascii=False)
+            check("[screen main]; open file" in rows and "عمرو" not in rows, rows[:600])
+            cli("pause")
+            check("paused" in screen(shop)[0], "used while paused")
+            cli("resume")
+
+            # The driver, the screen and the whole service can end without harm.
+            run(shop, "pkill -x cua-driver; true")
+            check("DONE Amr" in screen(shop)[0], "driver did not come back")
+            run(shop, "pkill -f 'Xvnc :200 '; true")
+            time.sleep(1)
+            check("No window is open" in screen(shop)[0], "screen did not come back")
+            run(shop, "pkill -f '^/usr/bin/python3 -I -$'; true")
+            time.sleep(1)
+            check("Book now" in screen(shop, open=f"{folder}/form.html")[0], "service did not come back")
+            check("Closed" in screen(shop, close=True)[0], "not closed")
+            left = run(shop, "sleep 1; pgrep -c Xvnc; ls $XDG_RUNTIME_DIR/navi-screens")
+            check("main" not in left and "control.sock" in left, left)
+            shut_down()
+            print("PASS screens")
 
         if opts.part == "jobs":
             work = [("bash", "ls ~/note; echo $((6*7)); curl -sm3 https://example.com || echo offline"), ("bash", "exit 3")]

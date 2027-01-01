@@ -32,6 +32,7 @@ import uuid
 import assignments
 import bootstrap
 import certificates
+import computer
 import gate
 import monitor
 import navi_os_settings
@@ -531,6 +532,11 @@ class Machine:
             record(self.root, dict(id=ident, project=project, at=int(time.time()), script=script[:2000]))
             message = dict(op="run", id=ident, script=script, wait=wait,
                            folder=projects(self.root)[project]["folder"])
+        elif op == "screen":
+            if not self.channel.ready.wait(wait):
+                return dict(starting=True)
+            return computer.serve(self.channel.ask, project, projects(self.root)[project]["folder"],
+                                  request["request"], lambda entry: record(self.root, entry))
         elif op in ("read", "stop"):
             ident = request["command"]
             if self.owners.get(ident) != project:
@@ -916,7 +922,8 @@ def start(root, binary, wait, recovery=None):
         time.sleep(0.2)
 
 
-def run(root, binary, project, script, wait):
+def run(root, binary, project, wait, **request):
+    """Send a command or a screen request, and turn the machine on first if needed."""
     valid(project)
     image(root)
     if project not in projects(root):
@@ -926,7 +933,8 @@ def run(root, binary, project, script, wait):
     begun = time.monotonic()
     start(root, binary, wait)
     left = max(0, wait - (time.monotonic() - begun))
-    return call(root, dict(op="run", project=project, script=script, wait=left), left + 60) or dict(starting=True)
+    limit = left + (60 if request["op"] == "run" else 3 * computer.LONGEST)
+    return call(root, dict(request, project=project, wait=left), limit) or dict(starting=True)
 
 
 def show(root):
@@ -944,7 +952,7 @@ def show(root):
 
 def main(root, binary, rust, commands, arguments):
     parser = argparse.ArgumentParser(prog="navid vm os", allow_abbrev=False)
-    parser.add_argument("command", choices=("run", "read", "stop", "projects", "history", "state", "start", "shutdown",
+    parser.add_argument("command", choices=("run", "screen", "read", "stop", "projects", "history", "state", "start", "shutdown",
                                             "show", "link", "unlink", "start-job", "serve", "job"))
     parser.add_argument("--project-id")
     parser.add_argument("--id")
@@ -1006,7 +1014,10 @@ def main(root, binary, rust, commands, arguments):
         return dict(started=True, unit=launch(binary, ["job", "--task", opts.task], "job"))
     if command == "run":
         script = sys.stdin.buffer.read(SCRIPT + 1).decode("utf-8")
-        return run(root, binary, opts.project_id, script, wait)
+        return run(root, binary, opts.project_id, wait, op="run", script=script)
+    if command == "screen":
+        request = computer.check(json.loads(sys.stdin.buffer.read(computer.LIMIT + 1)))
+        return run(root, binary, opts.project_id, wait, op="screen", request=request)
     if not re.fullmatch(r"[0-9a-f]{12}", opts.id or ""):
         parser.error("Choose --id")
     reply = call(root, dict(op=command, project=opts.project_id, command=opts.id, wait=wait), wait + 60)

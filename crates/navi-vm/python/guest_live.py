@@ -8,6 +8,7 @@ import json
 import os
 import pwd
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -51,6 +52,18 @@ class Output:
         return fresh.decode("utf-8", "replace")
 
 
+def login(account):
+    """Environment and identity of the desktop user."""
+    env = dict(PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", LANG="C.UTF-8", NAVI_OS="1",
+               HOME=account.pw_dir if account else os.environ.get("HOME", "/tmp"))
+    if not account:
+        return env, {}
+    env.update(USER=account.pw_name, LOGNAME=account.pw_name, SHELL="/bin/bash",
+               XDG_RUNTIME_DIR=f"/run/user/{account.pw_uid}")
+    return env, dict(user=account.pw_uid, group=account.pw_gid,
+                     extra_groups=os.getgrouplist(account.pw_name, account.pw_gid))
+
+
 class Command:
     def __init__(self, ident, folder, script, account):
         self.id = ident
@@ -58,17 +71,9 @@ class Command:
         self.started = time.monotonic()
         self.elapsed = None
         self.stopped = False
-        home = account.pw_dir if account else os.environ.get("HOME", "/tmp")
-        work = os.path.join(home, "Code", folder)
-        env = dict(PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", LANG="C.UTF-8", TERM="dumb",
-                   NAVI_OS="1", NO_COLOR="1", PAGER="cat", GIT_TERMINAL_PROMPT="0",
-                   DEBIAN_FRONTEND="noninteractive", HOME=home)
-        who = {}
-        if account:
-            env.update(USER=account.pw_name, LOGNAME=account.pw_name, SHELL="/bin/bash",
-                       XDG_RUNTIME_DIR=f"/run/user/{account.pw_uid}")
-            who = dict(user=account.pw_uid, group=account.pw_gid,
-                       extra_groups=os.getgrouplist(account.pw_name, account.pw_gid))
+        env, who = login(account)
+        work = os.path.join(env["HOME"], "Code", folder)
+        env.update(TERM="dumb", NO_COLOR="1", PAGER="cat", GIT_TERMINAL_PROMPT="0", DEBIAN_FRONTEND="noninteractive")
         # The login shell makes the folder, so it belongs to the user.
         start = 'mkdir -p "$1" && cd "$1" && exec bash -c "$2"'
         self.proc = subprocess.Popen(["/bin/bash", "-lc", start, "navi", work, script], env=env, cwd="/",
@@ -116,16 +121,64 @@ def prepare():
         pass
 
 
+class Desktop:
+    """Runs guest_desktop.py, which the host sends when an agent first needs a screen."""
+
+    def __init__(self, account):
+        self.account = account
+        self.code = None
+        self.proc = None
+        self.lock = threading.Lock()
+
+    def start(self, code):
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                if code == self.code:
+                    return
+                self.proc.kill()
+                self.proc.wait()
+            self.code = code
+            env, who = login(self.account)
+            # A pipe instead of an argument, because one argument can hold 128 KiB at most.
+            self.proc = subprocess.Popen(["/usr/bin/python3", "-I", "-"], env=env, cwd="/", stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, start_new_session=True, preexec_fn=prepare, **who)
+            self.proc.stdin.write(code.encode())
+            self.proc.stdin.close()
+            # It first closes what an earlier run left behind.
+            if self.proc.stdout.readline() != b"ready\n":
+                self.proc.kill()
+                self.proc.wait()
+                raise RuntimeError("The screen service did not start")
+
+    def ask(self, request):
+        if self.proc is None or self.proc.poll() is not None:
+            return dict(missing=True)
+        folder = self.account.pw_uid if self.account else os.getuid()
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(request["wait"])
+            client.connect(f"/run/user/{folder}/navi-screens/control.sock")
+            with client.makefile("rwb") as stream:
+                stream.write(json.dumps(request).encode() + b"\n")
+                stream.flush()
+                return json.loads(stream.read())
+
+
 class Service:
     def __init__(self, account):
         self.account = account
         self.commands = {}
         self.lock = threading.Lock()
+        self.desktop = Desktop(account)
 
     def handle(self, request):
         op = request["op"]
         if op == "hello":
             return dict(ready=True)
+        if op == "screen-start":
+            self.desktop.start(request["code"])
+            return dict(ready=True)
+        if op == "screen":
+            return self.desktop.ask(request)
         if op == "run":
             with self.lock:
                 if sum(not c.done.is_set() for c in self.commands.values()) >= RUNNING:

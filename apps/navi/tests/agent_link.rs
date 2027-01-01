@@ -127,7 +127,7 @@ fn handshake_inventory_and_refusals(isolated: bool) {
     let tools = parsed[2]["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     let progress = ["navi_progress", "navi_report_progress", "navi_track_task"];
-    let machines = ["navi_run_in_vm", "navi_vm_result", "navi_os_run", "navi_os_output"];
+    let machines = ["navi_run_in_vm", "navi_vm_result", "navi_os_run", "navi_os_output", "navi_os_computer"];
     assert_eq!(names[..3], progress);
     // The others appear only where Navi VM was built or installed next to navid.
     assert!(names.len() == 3 || (!isolated && names[3..] == machines), "{names:?}");
