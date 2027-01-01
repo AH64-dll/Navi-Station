@@ -24,7 +24,7 @@ Copy-Item windows/sandbox.py,windows/private_display.py,apps/navi/scripts/worksp
 # Mini, local assignments and Station use these controllers without a guest image.
 New-Item -ItemType Directory -Force "$dst/t3" | Out-Null
 Copy-Item windows/windows_queue.py,crates/navi-vm/python/assignments.py,crates/navi-vm/python/activity.py,crates/navi-vm/python/meter.py,crates/navi-vm/python/station.py "$dst/t3"
-Copy-Item windows/navi_machine.py,windows/net_guard.py,crates/navi-vm/python/guest_live.py,windows/acer.py,windows/os_image.py,windows/t3_browser.py,windows/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/hardware.py,crates/navi-vm/python/navi_os_settings.py,crates/navi-vm/python/gpu_service.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py "$dst/t3"
+Copy-Item windows/navi_machine.py,crates/navi-vm/python/net_guard.py,crates/navi-vm/python/guest_live.py,windows/acer.py,crates/navi-vm/python/os_image.py,windows/t3_browser.py,crates/navi-vm/python/console_disk.py,crates/navi-vm/python/tuning.py,crates/navi-vm/python/hardware.py,crates/navi-vm/python/navi_os_settings.py,crates/navi-vm/python/gpu_service.py,crates/navi-vm/python/certificates.py,crates/navi-vm/python/bootstrap.py "$dst/t3"
 if($T3){
     New-Item -ItemType Directory -Force "$dst/t3/pycdlib" | Out-Null
     Copy-Item "$T3/navi-vm-linux" "$dst/t3"

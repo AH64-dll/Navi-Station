@@ -71,6 +71,15 @@ class Guard:
                 item.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.local = {ipaddress.ip_address(a[4][0]) for a in
                           socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+            self.pump(source, sink)
+        except OSError:
+            pass
+        finally:
+            self.close()
+
+    def pump(self, source, sink):
+        """Pass on permitted frames until QEMU ends."""
+        try:
             pending = bytearray()
             while chunk := source.recv(262144):
                 pending += chunk

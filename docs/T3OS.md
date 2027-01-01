@@ -1,5 +1,7 @@
 # Navi VM for T3 OS — Linux pilot
 
+To let agents work in Navi OS, see [Navi OS on Linux](NAVI-OS-LINUX.md). This page describes the older manual pilot.
+
 **Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Nine offline boots (five initial pilot cycles plus a full three-job reviewed batch, a two-boot `offline_soak.py` run in 31.65s / 31.48s, and slot 0 of the 48-hour hourly reliability pilot in 46.12s) returned identical 640 × 360 Blood Browser screenshots (`15fa982aa6856d0d…`) through the authenticated vsock service. The first used a reviewed assignment; the fifth used virtio-mem. All retained their receipts after reset with clean overlay removal. The hourly test stopped at the next slot on December 27 after detecting a storage change or error. Only short runs on a fixed local page passed.
 
 ### December 27 reliability restart

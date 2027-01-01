@@ -9,7 +9,8 @@ use std::{
     os::raw::{c_int, c_void},
 };
 
-const TIMEOUT: u64 = 120;
+// Longer than the longest job in guest_shell.py, which is silent until it ends.
+const TIMEOUT: u64 = 180;
 const HOST_CID: u32 = 2;
 
 fn ok(r: c_int) -> io::Result<()> {
@@ -132,7 +133,7 @@ pub fn wait_for_worker(cid: u32, port: u32) -> Result<File> {
                             | io::ErrorKind::ConnectionReset
                     )
                 });
-                if !transient || start.elapsed() >= Duration::from_secs(20) {
+                if !transient || start.elapsed() >= Duration::from_secs(60) {
                     return Err(error);
                 }
                 std::thread::sleep(delay);

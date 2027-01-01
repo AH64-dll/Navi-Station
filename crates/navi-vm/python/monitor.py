@@ -62,6 +62,17 @@ def _cgroups():
     return groups
 
 
+def _in_use(directory):
+    """Memory a group cannot give back at once. File cache counts toward
+    memory.current, but the kernel drops inactive cache before it refuses memory."""
+    current = _int(directory / "memory.current")
+    for line in _read(directory / "memory.stat").splitlines():
+        name, _, value = line.partition(" ")
+        if name == "inactive_file" and value.isdigit():
+            return max(0, current - int(value)) if current >= 0 else current
+    return current
+
+
 def _memory_limit(groups):
     """Return the limit/current pair with least remaining space."""
     if not groups:
@@ -70,7 +81,7 @@ def _memory_limit(groups):
     for directory in groups:
         raw = _read(directory / "memory.max").strip()
         if raw and raw != "max":
-            current = _int(directory / "memory.current")
+            current = _in_use(directory)
             if not raw.isdigit() or current < 0:
                 return 0, 0
             limit = int(raw)

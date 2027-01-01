@@ -72,13 +72,28 @@ fn number(value: &Value) -> Option<f64> {
 }
 
 /// Navi VM is a separate component. Its tools appear only when it is installed.
+#[cfg(windows)]
 fn vm_linked() -> bool {
-    cfg!(windows)
-        && std::env::current_exe().is_ok_and(|exe| {
-            exe.with_file_name("navi-vm.exe").is_file()
-                && exe.with_file_name("t3").join("windows_queue.py").is_file()
-        })
+    std::env::current_exe().is_ok_and(|exe| {
+        exe.with_file_name("navi-vm.exe").is_file()
+            && exe.with_file_name("t3").join("windows_queue.py").is_file()
+    })
 }
+
+/// A private workspace never reaches the owner's virtual machines.
+#[cfg(unix)]
+fn vm_linked() -> bool {
+    std::env::var_os("NAVI_WORKSPACE_PROFILE").is_none()
+        && std::env::var("NAVI_ISOLATED").as_deref() != Ok("1")
+        && std::env::var("NAVI_WINDOW_MODE").as_deref() != Ok("sandbox")
+        && crate::connect::vm_command().is_ok()
+}
+
+const VM_MISSING: &str = if cfg!(windows) {
+    "Navi VM is not installed. The user can add it with Navi Setup."
+} else {
+    "Navi VM is not installed next to navid. The user can add it with install-navi.sh."
+};
 
 /// Tools for one script in a virtual machine that is deleted afterwards.
 fn vm_tools() -> [Value; 2] {
@@ -212,8 +227,11 @@ fn call_os(
 
 /// Run the VM companion and read its JSON reply.
 fn companion(args: &[&str], input: &[u8]) -> Result<Value> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut command = std::process::Command::new(exe.with_file_name("navi-vm.exe"));
+    #[cfg(windows)]
+    let mut command = std::process::Command::new(
+        std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("navi-vm.exe"));
+    #[cfg(unix)]
+    let mut command = crate::connect::vm_command()?;
     command
         .args(args)
         .stdin(std::process::Stdio::piped())
@@ -472,14 +490,14 @@ fn call_tool(
             if vm_linked() {
                 call_vm(name, arguments, scope, companion, |id| station("vm_job_start", json!({"task": id})))
             } else {
-                Err("Navi VM is not installed. The user can add it with Navi Setup.".into())
+                Err(VM_MISSING.into())
             }
         }
         name @ ("navi_os_run" | "navi_os_output") => {
             if vm_linked() {
                 call_os(name, arguments, scope, companion)
             } else {
-                Err("Navi VM is not installed. The user can add it with Navi Setup.".into())
+                Err(VM_MISSING.into())
             }
         }
         other => Err(format!("Unknown tool {other}")),
@@ -729,10 +747,7 @@ pub fn registration(
     let mut argv = Vec::new();
     let mut env = BTreeMap::new();
     // Agents do not all pass their environment on, so a custom VM folder is named explicitly.
-    #[cfg(windows)]
     let vm_root = std::env::var("NAVI_VM_ROOT").ok();
-    #[cfg(not(windows))]
-    let vm_root: Option<String> = None;
     // Native Windows agents use a separate, project-pinned stdio server per launch.
     #[cfg(windows)]
     let (mcp_args, mcp_env) = if matches!(adapter, "claude" | "opencode") {
@@ -747,7 +762,17 @@ pub fn registration(
         (Vec::new(), BTreeMap::new())
     };
     #[cfg(not(windows))]
-    let (mcp_args, mcp_env) = (vec!["mcp"], link_env);
+    let (mcp_args, mcp_env) = {
+        let mut env = link_env.clone();
+        env.extend(vm_root.clone().map(|root| ("NAVI_VM_ROOT".to_string(), root)));
+        // Navi OS tools belong to one project, so name it when the pane has one.
+        let mut args = vec!["mcp"];
+        let pinnable = link_env.get("NAVI_RUNTIME_DIR").is_some_and(|r| Path::new(r).is_absolute()) && vm_linked();
+        if let Some(project) = link_env.get("NAVI_PROJECT_ID").filter(|p| pinnable && valid_project_id(p)) {
+            args.extend(["--project-id", project.as_str()]);
+        }
+        (args, env)
+    };
     match adapter {
         "claude" => {
             let config = json!({"mcpServers": {"navi": {

@@ -26,7 +26,12 @@ OS_APPLIED = {
         ("virtual_machine", "host_reserve_mib"),
         ("security", "network_policy"),
     },
-    "linux": set(),
+    "linux": {
+        ("virtual_machine", "storage_bus"),
+        ("virtual_machine", "power_policy"),
+        ("virtual_machine", "host_reserve_mib"),
+        ("security", "network_policy"),
+    },
 }
 OS_APPLIED_NETWORKS = ("isolated", "internet")
 
@@ -80,7 +85,7 @@ def os_defaults():
         },
         "security": {
             # Agents need the internet for ordinary work. Navi keeps it off the local network.
-            "network_policy": "internet" if os.name == "nt" else "isolated",
+            "network_policy": "internet",
             "clipboard_enabled": False,
             "host_folder_grants": [],
             "sandbox_policy": "strict",

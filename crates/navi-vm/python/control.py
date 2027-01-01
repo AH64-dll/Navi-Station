@@ -136,13 +136,18 @@ def auto_balance(vm, uid):
 
 
 def commands(args, *, expected_boot=None):
+    if args and args[0] == "os":
+        import linux_machine
+
+        return linux_machine.main(ROOT, BIN, rust, commands, args[1:])
     if args and args[0] == "batch":
         import batch
 
         Machine(ROOT)
         return batch.run(ROOT, args[1:], commands)
     parser = argparse.ArgumentParser(
-        prog="navid vm", epilog="Use navid vm batch --help to delegate a reviewed set."
+        prog="navid vm",
+        epilog="Use navid vm batch --help to delegate a reviewed set, and navid vm os --help for Navi OS.",
     )
     parser.add_argument(
         "command",
@@ -177,6 +182,7 @@ def commands(args, *, expected_boot=None):
             "sync",
             "enqueue",
             "queue",
+            "result",
             "dispatch",
             "cancel",
             "inbox",
@@ -295,6 +301,8 @@ def commands(args, *, expected_boot=None):
         parser.error("--project-id requires enqueue and a project")
     if opts.command == "sync" and not opts.task:
         parser.error("sync requires --task ID")
+    if opts.command == "result" and not opts.task:
+        parser.error("result requires --task ID")
     if opts.command in ("cancel", "dispatch") and (not opts.task or not opts.confirm):
         parser.error("use --task ID --confirm")
     if opts.command == "enqueue" and not opts.kind:
@@ -303,6 +311,7 @@ def commands(args, *, expected_boot=None):
         parser.error("--kind requires enqueue")
     if opts.task is not None and opts.command not in (
         "queue",
+        "result",
         "sync",
         "dispatch",
         "cancel",
@@ -469,6 +478,10 @@ def commands(args, *, expected_boot=None):
         return station.sync(ROOT, opts.task)
     if c == "queue":
         return assignments.recent(ROOT, opts.count, opts.task)
+    if c == "result":
+        import linux_machine
+
+        return linux_machine.outcome(ROOT, opts.task)
     if c == "cancel":
         return assignments.finish(ROOT, opts.task, "cancelled")
     gate.check_allowed(ROOT, c)

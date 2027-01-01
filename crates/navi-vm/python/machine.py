@@ -9,6 +9,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import os_image
 from bootstrap import seed, setup
 from certificates import issue
 from domain import domain
@@ -150,12 +151,18 @@ class Machine:
     def start(self, binary, network=False, extra=0, cpus=None):
         if self.status() or not probe(self.root)["ready"]:
             raise RuntimeError("VM busy or checks failed")
+        base = self.base
+        if not base.exists():
+            # No machine was installed here. Use the Navi OS disk if one is linked.
+            base = os_image.find(self.root)
+            if not base:
+                raise RuntimeError("Install a guest or link a Navi OS disk first")
         gen = uuid.uuid4().hex
         active = self.root / gen
         issue(active)
         self.active.write_text(gen)
         (active / "generation.txt").write_text(gen)
-        overlay(self.base, active / "run.qcow2")
+        overlay(base, active / "run.qcow2")
         seed(active / "guest.iso", active / "guest", binary, Path(__file__).parent, gen)
         return self.boot(
             active / "run.qcow2",

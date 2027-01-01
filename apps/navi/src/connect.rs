@@ -94,8 +94,13 @@ pub fn vm(args: &[String]) -> crate::Result<()> {
         return run_child(Command::new(bin).arg(op).args(args.iter().skip(1)));
     }
     #[cfg(unix)]
-    {
-    let bin = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("navi-vm");
+    Err(vm_command()?.args(args).exec().to_string())
+}
+
+/// The Linux VM controller, ready for its arguments. Fails when it is not installed.
+#[cfg(unix)]
+pub fn vm_command() -> crate::Result<Command> {
+    let bin = crate::link::navid_path()?.with_file_name("navi-vm");
     let root = bin.parent().unwrap();
     let scripts = [
         root.join("navi-vm-python"),
@@ -108,11 +113,11 @@ pub fn vm(args: &[String]) -> crate::Result<()> {
     if !bin.is_file() {
         return Err("Missing navi-vm executable".into());
     }
-    let err = Command::new("python3").args(["-I","-B","-c",
+    let mut command = Command::new("python3");
+    command.args(["-I","-B","-c",
        "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('control',run_name='__main__')"])
-       .arg(scripts).args(args).env("NAVI_STATION_SOCKET", crate::paths().1.join("station.sock")).env("NAVI_VM_BINARY",bin).exec();
-    Err(err.to_string())
-}
+       .arg(scripts).env("NAVI_STATION_SOCKET", crate::paths().1.join("station.sock")).env("NAVI_VM_BINARY",bin);
+    Ok(command)
 }
 
 #[cfg(windows)]

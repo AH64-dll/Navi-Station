@@ -1307,13 +1307,22 @@ impl App {
                 Ok(json!({"starting":true}))
             }
             // A one-off job an agent added. It waits for a free machine and records its result.
-            #[cfg(windows)]
             "vm_job_start" if self.workspace_profile.is_none() => {
                 let task = p["task"].as_str().unwrap_or_default();
                 if task.len() != 32 || !task.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
                     return Err("Unknown job".into());
                 }
+                #[cfg(windows)]
                 background_vm(&["dispatch", "--unattended", "--confirm", "--task", task])?;
+                // The controller moves the job out of this service and returns at once.
+                #[cfg(unix)]
+                {
+                    let out = connect::vm_command()?.args(["os", "start-job", "--task", task])
+                        .stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?;
+                    if !out.status.success() {
+                        return Err(format!("Navi VM: {}", String::from_utf8_lossy(&out.stderr).trim()));
+                    }
+                }
                 Ok(json!({"started":true}))
             }
             "workspace_stop" if self.workspace_profile.is_some() => {

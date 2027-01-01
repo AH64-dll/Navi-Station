@@ -419,7 +419,7 @@ class Phase11To14Tests(unittest.TestCase):
             # Station settings persist across restart, validate bad input, and flag reboot-required fields
             cfg_root = root / "cfg"
             initial = navi_os_settings.load_os_settings(cfg_root)
-            self.assertEqual(initial["security"]["network_policy"], "isolated")
+            self.assertEqual(initial["security"]["network_policy"], "internet")
             self.assertFalse(initial["security"]["clipboard_enabled"])
             self.assertFalse(initial["security"]["telemetry_enabled"])
             self.assertEqual(initial["updates"]["channel"], "stable")
@@ -440,7 +440,7 @@ class Phase11To14Tests(unittest.TestCase):
             bad["security"]["network_policy"] = "invalid-net"
             with self.assertRaises(ValueError):
                 navi_os_settings.save_os_settings(cfg_root, bad)
-            self.assertEqual(navi_os_settings.load_os_settings(cfg_root)["security"]["network_policy"], "isolated")
+            self.assertEqual(navi_os_settings.load_os_settings(cfg_root)["security"]["network_policy"], "internet")
 
 
 if __name__ == "__main__":

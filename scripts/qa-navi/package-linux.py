@@ -25,8 +25,8 @@ Run `bash install-navi.sh` to replace user launchers, binaries and service files
 The installer leaves services stopped if they were stopped and does not restart running ones.
 The installed launchers work independently of the extracted directory.
 
-See [Linux setup](source/README.md), [T3 OS](source/docs/T3OS.md) and
-[Mini](source/docs/Mini.md). Run archive commands from this directory.
+See [Linux setup](source/README.md), [Navi OS](source/docs/NAVI-OS-LINUX.md),
+[T3 OS](source/docs/T3OS.md) and [Mini](source/docs/Mini.md). Run archive commands from this directory.
 Run source build commands from the source directory.
 """
 

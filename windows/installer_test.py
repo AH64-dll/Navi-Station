@@ -213,7 +213,7 @@ class Installation(unittest.TestCase):
         self.assertFalse((self.app.root / installer.SETUP).exists())
 
     def test_navi_os_link(self):
-        shutil.copyfile(Path(__file__).with_name("os_image.py"), self.source / "t3/os_image.py")
+        shutil.copyfile(Path(__file__).resolve().parents[1] / "crates/navi-vm/python/os_image.py", self.source / "t3/os_image.py")
         installer.seal(self.source, "preview.1")
 
         def disk(path):

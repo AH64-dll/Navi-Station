@@ -7,10 +7,15 @@ import subprocess
 import uuid
 
 
+def linked(path):
+    """Whether a path is a link, or any other reparse point on Windows."""
+    return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
+
+
 def regular(path):
     if not os.path.lexists(path):
         return False
-    if (path.lstat().st_file_attributes & 0x400 or not path.is_file()
+    if (linked(path) or not path.is_file()
             or path.resolve(strict=True) != path or path.stat().st_nlink != 1):
         raise RuntimeError("Unexpected link or non-file in T3 console storage")
     return True
@@ -39,11 +44,13 @@ class ConsoleDisk:
 
     def start(self, recovery, budget):
         self.directory.mkdir(exist_ok=True)
-        if (self.directory.lstat().st_file_attributes & 0x400
+        if (linked(self.directory)
                 or self.directory.resolve(strict=True) != self.directory):
             raise RuntimeError("Unexpected console storage path")
         interrupted = regular(self.pending)
         if interrupted and not recovery:
+            if os.name != "nt":
+                raise RuntimeError("Navi OS was not shut down properly last time. Keep that session with: navid vm os start --recover. Or return to the last save with: navid vm os start --rollback.")
             raise RuntimeError("Navi OS was not shut down properly last time. In the Navi menu near the clock, choose Open Navi OS and keep changes, then Recover interrupted session. (Command line: console --persistent --recover or --rollback.)")
         if recovery and not interrupted:
             raise RuntimeError("No interrupted T3 session to recover")
