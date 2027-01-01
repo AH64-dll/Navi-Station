@@ -297,10 +297,16 @@ mod tests {
     fn permission_ack_is_one_shot_and_refusal_is_not_success() {
         let (host, path) = fixture(
             r#"import readline from 'node:readline';
+        console.log(JSON.stringify({type:'ready'}));
         for await(const line of readline.createInterface({input:process.stdin})){
             const v=JSON.parse(line);console.log(JSON.stringify({type:'permission_result',id:v.id,replied:v.id.endsWith('yes')}));
         }"#,
         );
+        // An answer must come within two seconds, which Node's cold start alone can take on a busy CI runner.
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while host.receive().unwrap().is_none() {
+            assert!(std::time::Instant::now() < deadline);
+        }
         host.permission("navi-perm-yes");
         assert!(host.reply("navi-perm-yes", "always").is_err());
         assert_eq!(
