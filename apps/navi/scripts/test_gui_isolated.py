@@ -259,6 +259,8 @@ def main():
         os.environ["NAVI_OPENCODE_AUTOSPAWN"] = "0"
         os.environ["NAVI_PUSH"] = "0"
     screen_width, screen_height = (int(part) for part in args.screen.split("x")[:2])
+    # A fresh checkout has no evidence folder, and a failed capture never closes the window.
+    (ROOT / "evidence").mkdir(exist_ok=True)
     host = ROOT / "window.py"
     if args.reliability:
         output = ROOT / "evidence/gui-reliability.png"
