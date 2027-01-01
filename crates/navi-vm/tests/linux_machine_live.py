@@ -241,9 +241,21 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             rows = json.dumps(cli("os", "history"), ensure_ascii=False)
             check("[screen main]; open http" in rows and "عمرو" not in rows and "hunter2" not in rows, rows[:600])
 
+            # A script that never ends: the page moves to Chrome, and so does the site from then on.
+            run(shop, "echo '<button onclick=\"while(!window.chrome){}\">Loop</button>' > loop.html")
+            text = screen(shop, screen="loop", open=f"{address}/loop.html")[0]
+            text, _, failed = timed("A stuck page opens in Chrome", lambda: act(shop, text, {"click": {"name": "Loop"}},
+                                                                               screen="loop"))
+            check(not failed and "opened again in Chrome" in text and "DISPLAY=" in text and '"Loop"' in text, text)
+            check("before" in screen(shop, screen="loop", open=f"{address}/loop.html")[0], "the site was forgotten")
+            text = screen(shop, screen="loop", open=f"{address}/form.html", browser="navi")[0]
+            check("Navi's browser" in text, "the choice of the agent was ignored")
+            screen(shop, screen="loop", close=True)
+
+            screen(shop, open=f"{address}/form.html", browser="navi")
             run(shop, "pkill -f 'blood-browser mc[p]'; true")
             check("Open the address again" in screen(shop)[0], "a stopped browser was not reported")
-            check("Book now" in screen(shop, open=f"{address}/form.html")[0], "the browser did not come back")
+            check("Book now" in screen(shop, open=f"{address}/form.html", browser="navi")[0], "the browser did not come back")
             check("Closed" in screen(shop, close=True)[0], "not closed")
             shut_down()
             print("PASS pages")

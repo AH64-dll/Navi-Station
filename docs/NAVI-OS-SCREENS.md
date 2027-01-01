@@ -20,7 +20,7 @@ Web addresses open in [Blood Browser](https://github.com/context-dot-dev/blood-b
 - Audio and video. It has no decoder.
 - `file://` addresses, which change to Chrome without asking. Clicks on a point in the image.
 - Confirm dialogs, which it answers with cancel.
-- Pages that fail. Reddit opened but crashed after a while.
+- Pages that fail. When a page does not answer for 15 seconds, Navi opens it in Chrome by itself and uses Chrome for that site from then on. Reddit needs this, because one of its scripts never ends in Blood Browser.
 - Checking how the project's own page looks for its users.
 
 Stack Overflow, Booking.com and YouTube first send an almost empty page. Navi waits up to 8 seconds for the rest. Each address opens in a new tab, because 0.1.14 can hang when it leaves a busy page.

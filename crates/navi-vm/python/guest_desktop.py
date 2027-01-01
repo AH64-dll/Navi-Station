@@ -32,6 +32,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 VERSION = "0.91.1"
@@ -56,6 +57,10 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") 
 
 class Problem(RuntimeError):
     """Something the agent can act on."""
+
+
+class Stuck(Problem):
+    """A page that Blood Browser cannot run. Chrome can take it over."""
 
 
 # ---- Tools ----
@@ -139,15 +144,15 @@ class Tool:
                     return reply["result"]
             if not select.select([self.proc.stdout], [], [], max(0, end - time.monotonic()))[0]:
                 self.close()
-                raise ConnectionError("The screen program did not answer in time")
+                raise TimeoutError("The screen program did not answer in time")
             chunk = os.read(self.proc.stdout.fileno(), 1 << 20)
             if not chunk:
                 raise ConnectionError("The screen program stopped")
             self.pending += chunk
 
-    def call(self, name, /, **arguments):
+    def call(self, name, /, answer_in=60, **arguments):
         """A tool's text and image. Its own errors come back as text, with the view after them."""
-        result = self.request("tools/call", dict(name=name, arguments=arguments))
+        result = self.request("tools/call", dict(name=name, arguments=arguments), answer_in)
         text = "\n".join(c["text"] for c in result["content"] if c["type"] == "text")
         image = next((c for c in result["content"] if c["type"] == "image"), None)
         return text, image, bool(result.get("isError"))
@@ -398,7 +403,7 @@ class Screen:
                     if self.app:
                         self.driver.call("apps", select=self.app, focus=True)
                 return self.driver.call(name, **arguments)
-            except ConnectionError as exc:
+            except (ConnectionError, TimeoutError) as exc:
                 self.rest()
                 # Input may already have arrived, so only repeat what just looks.
                 if attempt or arguments.get("actions"):
@@ -599,6 +604,7 @@ class Page:
         self.dead = False
         self.number = 0
         self.seen = {}
+        self.address = None
         self.log = tempfile.NamedTemporaryFile(dir=RUNTIME, prefix="page-")
         env = {k: os.environ[k] for k in ("HOME", "USER", "LANG", "PATH", "XDG_RUNTIME_DIR") if k in os.environ}
         self.tool = Tool(blood(), dict(env, BLOOD_BROWSER_NO_UPDATE_NOTIFIER="1", DO_NOT_TRACK="1"), self.log.name)
@@ -613,12 +619,19 @@ class Page:
 
     def call(self, name, /, **arguments):
         try:
-            text, image, failed = self.tool.call(name, **arguments)
+            # A script that never ends blocks the page. Blood Browser gives up after 30 seconds and loses the page.
+            text, image, failed = self.tool.call(name, answer_in=15 + arguments.get("timeoutMs", 0) / 1000, **arguments)
+        except TimeoutError:
+            self.close()
+            raise Stuck("The page does not answer.") from None
         except ConnectionError:
             self.close()
             raise Problem("The browser stopped, so its pages are gone. Open the address again. "
                           f"If that repeats: {CHROME}.") from None
         text = re.sub(r"^(Untrusted page data|Tool error) \([^)]*\): ", "", text)
+        if failed and "goto to recover" in text:
+            self.close()
+            raise Stuck("The page stopped.")
         if failed:
             raise Problem(text[:600])
         return text, image
@@ -629,7 +642,11 @@ class Page:
     def tabs(self):
         """Each tab: whether it is shown, its number, and its address and title."""
         text, _ = self.call("tabs", action="list")
-        return [(m[1] == "*", m[2], m[3].strip()) for m in re.finditer(r"^([*-]) (\S+) ?(.*)$", text, re.M)]
+        tabs = [(m[1] == "*", m[2], m[3].strip()) for m in re.finditer(r"^([*-]) (\S+) ?(.*)$", text, re.M)]
+        shown = next((title.split(" ")[0] for now, _, title in tabs if now), "")
+        if shown.startswith("http"):
+            self.address = shown
+        return tabs
 
     def settle(self, opened):
         """Wait until the page stops changing. Many sites first send an almost empty page with scripts, which checks
@@ -736,6 +753,8 @@ class Page:
             for number, action in enumerate(request.get("actions") or [], 1):
                 try:
                     self.act(action)
+                except Stuck:
+                    raise
                 except Problem as exc:
                     raise Problem(f"Step {number} failed, and the steps after it were not done. {exc}") from None
             if request.get("keys"):
@@ -778,6 +797,8 @@ class Page:
             try:
                 reply.update(self.picture())
             except Problem:
+                if self.dead:
+                    raise
                 reply["text"] += "\nThere is no image of this page."
         return reply
 
@@ -794,6 +815,10 @@ class Page:
         return dict(image=image["data"], mime="image/png") if len(image["data"]) <= IMAGE else {}
 
 
+def site(address):
+    return urllib.parse.urlsplit(address).hostname
+
+
 def titles(apps):
     return ", ".join(f"{a['app']} (\"{str(a.get('title'))[:60]}\")" for a in apps)
 
@@ -804,6 +829,7 @@ class Desk:
     def __init__(self):
         self.screens = {}
         self.pages = {}  # For the names that use Blood Browser now. They can have a screen too.
+        self.heavy = set()  # Sites that Blood Browser could not run.
         self.lock = threading.Lock()
         self.starting = {}  # One lock for each screen, so agents do not wait for each other.
         self.pending = set()  # Numbers of screens that are starting.
@@ -884,7 +910,7 @@ class Desk:
         project, name = request["project"], request.get("screen") or "main"
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name):
             raise Problem("screen must be a short name of letters, digits, - and _")
-        key = (project, name)
+        key, folder = (project, name), Path.home() / "Code" / request["folder"]
         if request.get("close"):
             with self.lock:
                 found = [s for s in (self.screens.pop(key, None), self.pages.pop(key, None)) if s]
@@ -894,14 +920,25 @@ class Desk:
             return dict(text="Closed." if found else "That screen is not open.")
         what = request.get("open")
         light = bool(what and re.match(r"https?://\S+$", what)) and request.get("browser") != "chrome"
+        note = ""
+        if light and site(what) in self.heavy and request.get("browser") != "navi":
+            light, note = False, "This site stopped in Navi's own browser before, so it opens in Chrome.\n"
         if light or not what and key in self.pages:
             page = self.page(key)
             with page.lock:
                 page.used = time.monotonic()
                 try:
                     return page.handle(request)
+                except Stuck:
+                    what = what or page.address
+                    if not what:
+                        raise
                 finally:
                     page.used = time.monotonic()
+            self.heavy.add(site(what))
+            note = ("This page stopped in Navi's own browser, so it was opened again in Chrome. "
+                    "Look which of your last steps are still missing.\n")
+            request = {k: v for k, v in request.items() if k in ("open_wait", "image")} | dict(open=what)
         if what:  # From now on this name means its screen.
             with self.lock:
                 page = self.pages.pop(key, None)
@@ -910,7 +947,7 @@ class Desk:
                     page.close()
         new = key not in self.screens
         while True:
-            screen = self.get(key, Path.home() / "Code" / request["folder"])
+            screen = self.get(key, folder)
             with screen.lock:
                 if screen.dead:  # It closed while this request waited for it.
                     continue
@@ -922,6 +959,7 @@ class Desk:
                 break
         if new and not request.get("open") and (request.get("actions") or request.get("view")):
             reply["text"] = "This screen is new, so earlier views are gone. " + reply["text"]
+        reply["text"] = note + reply["text"]
         return reply
 
 

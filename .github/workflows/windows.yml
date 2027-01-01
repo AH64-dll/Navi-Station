@@ -46,3 +46,15 @@ jobs:
           node windows/extension_test.js
           if($LASTEXITCODE){ throw 'Extension test failed' }
           node --check apps/navi/ui/station.js
+      - name: Navi OS requests and computer use
+        shell: pwsh
+        env:
+          XDG_RUNTIME_DIR: ${{ runner.temp }}
+        run: |
+          $t3 = New-Item -ItemType Directory "$env:RUNNER_TEMP/package/t3"
+          Copy-Item crates/navi-vm/python/*.py,windows/*.py $t3
+          $env:NAVI_TEST_PACKAGE = "$env:RUNNER_TEMP/package"
+          python -B windows/machine_test.py
+          if ($LASTEXITCODE) { exit 1 }
+          python -B -m unittest discover -s crates/navi-vm/tests -p test_computer.py
+          if ($LASTEXITCODE) { exit 1 }
