@@ -48,7 +48,7 @@ There is no page for Navi OS in the Linux Station window yet.
 ## Test
 
 ~~~sh
-for part in agents screens jobs recovery; do
+for part in agents screens pages jobs recovery; do
   python3 -B crates/navi-vm/tests/linux_machine_live.py $part --navid target/dist/navid --image navi-os-0.1.1.qcow2 --work /folder/with/space
 done
 ~~~

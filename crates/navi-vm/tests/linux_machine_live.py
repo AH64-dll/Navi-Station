@@ -2,7 +2,7 @@
 
     python3 -B linux_machine_live.py PART --navid target/dist/navid --image navi-os.qcow2 --work DIR
 
-PART is agents, screens, jobs or recovery. Each uses its own Station and VM folder, so
+PART is agents, screens, pages, jobs or recovery. Each uses its own Station and VM folder, so
 they can run at the same time if there is enough memory. The disk is only read.
 """
 import argparse
@@ -19,7 +19,7 @@ import threading
 import time
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("part", choices=("agents", "screens", "jobs", "recovery"))
+parser.add_argument("part", choices=("agents", "screens", "pages", "jobs", "recovery"))
 parser.add_argument("--navid", type=Path, required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--work", type=Path, required=True, help="an existing folder with several GB free")
@@ -183,6 +183,70 @@ with tempfile.TemporaryDirectory(prefix="live-", dir=opts.work) as big, tempfile
             check(rows[0]["script"] == "cat note" and rows[0]["exit"] == 0, rows[:2])
             shut_down()
             print("PASS agents")
+
+        if opts.part == "pages":
+            # Web addresses open in Blood Browser, without a screen.
+            page = ("<title>Form</title><form onsubmit=\"event.preventDefault();document.cookie='who='+n.value;"
+                    "setTimeout(()=>{out.textContent='DONE '+n.value+'|'+b.checked+'|'+r.value},200)\"><label>Name <input id=n>"
+                    "</label><label><input type=checkbox id=b> Breakfast</label><label>Room <select id=r><option value=1>Single"
+                    "<option value=2>Double</select></label><button>Book now</button></form><p id=out>"
+                    "<script>out.textContent='cookie '+document.cookie</script>")
+            address = "http://127.0.0.1:8123"
+            run(shop, f"cat > form.html <<'X'\n{page}\nX\necho '<input type=password aria-label=Secret>' > login.html\n"
+                "setsid python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1 &")
+
+            def book(text, name, **more):
+                return act(shop, text, {"set": {"name": "Name", "value": name}}, {"click": {"name": "Breakfast"}},
+                           {"set": {"name": "Room", "value": "Double"}}, {"click": {"name": "Book now"}},
+                           {"expect": "DONE"}, **more)
+            text, image, failed = timed("First page, including the browser", lambda: screen(shop, open=f"{address}/form.html"))
+            check(not failed and '"Book now"' in text and image[0]["mimeType"] in ("image/jpeg", "image/png"), text)
+            old = text
+            text, _, failed = timed("Fill in and send a form", lambda: book(text, "Amr é 中文 عمرو"))
+            check(not failed and "DONE Amr é 中文 عمرو|true|2" in text and 'value="Double"' in text, text)
+            timed("Look again", lambda: screen(shop))
+            text, _, failed = act(shop, old, {"click": {"name": "Book now"}})
+            check(failed and "Nothing was done" in text, "an old view was accepted")
+            text, _, failed = act(shop, text, {"click": {"name": "Nothing"}}, {"click": {"name": "Book now"}})
+            check(failed and "Step 1 failed" in text, text)
+
+            done = {}
+
+            def visitor(n):
+                text = screen(shop, screen=f"agent-{n}", open=f"{address}/form.html")[0]
+                done[n] = text, book(text, f"agent {n}", screen=f"agent-{n}")[0]
+            threads = [threading.Thread(target=visitor, args=(n,)) for n in range(8)]
+
+            def together():
+                [t.start() for t in threads]
+                [t.join() for t in threads]
+            timed("Eight agents at once, each opens and sends a form", together)
+            check(all(f"DONE agent {n}|true|2" in done[n][1] for n in range(8)), done)
+            check(not any("who=" in first for first, _ in done.values()), "agents share cookies")
+            # Each browser has child processes, so count everything in their group.
+            print("Browsers", run(shop, "cat $(find /sys/fs/cgroup -path '*navi-screen-pages.slice*' -name cgroup.procs) | while "
+                                  "read p; do awk '/^Pss:/{print $2}' /proc/$p/smaps_rollup; done | "
+                                  "awk '{s+=$1} END {print NR, \"processes,\", int(s/1024), \"MB for nine agents\"}'").split("\n")[-2])
+            check("who=Amr" in screen(shop, open=f"{address}/form.html")[0], "the browser forgot its cookie")
+            check("No window is open" in screen(second)[0], "another project saw this page")
+
+            # Some things need Chrome, and the reply must say so. The same name can change to it and back.
+            text = screen(shop, open=f"{address}/login.html")[0]
+            check('"browser":"chrome"' in text, text)
+            text, _, failed = act(shop, text, {"set": {"name": "Secret", "value": "hunter2"}})
+            check(failed and "does not take passwords" in text, text)
+            text = screen(shop, open=f"{address}/login.html", browser="chrome")[0]
+            check("DISPLAY=" in text and "DISPLAY=" in act(shop, text, {"set": {"name": "Secret", "value": "hunter2"}})[0], text)
+            check("Navi's browser" in screen(shop, open=f"{address}/form.html")[0], "did not return to the light browser")
+            rows = json.dumps(cli("os", "history"), ensure_ascii=False)
+            check("[screen main]; open http" in rows and "عمرو" not in rows and "hunter2" not in rows, rows[:600])
+
+            run(shop, "pkill -f 'blood-browser mc[p]'; true")
+            check("Open the address again" in screen(shop)[0], "a stopped browser was not reported")
+            check("Book now" in screen(shop, open=f"{address}/form.html")[0], "the browser did not come back")
+            check("Closed" in screen(shop, close=True)[0], "not closed")
+            shut_down()
+            print("PASS pages")
 
         if opts.part == "screens":
             # Nothing is prepared: the first use starts the machine and fetches the pinned driver.

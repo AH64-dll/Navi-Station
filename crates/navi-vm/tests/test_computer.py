@@ -98,11 +98,44 @@ class Guest(unittest.TestCase):
         step = [dict(set=dict(name="Size", value="S"))]
         self.assertEqual(guest_desktop.skip_chosen(step, boxes), (step, ""))
 
-    def test_the_pinned_driver_is_the_one_in_the_lock(self):
+    TREE = ('Frame 0\n   e1 form "" id="f"\n    e2 LabelText "Name"\n     e3 textbox "Name" name="n"\n'
+            '     e4 combobox "City"\n'
+            '      e5 option "Cairo" value="Cairo"\n      e6 option "Giza" value="2"\n   e7 button "Save"\n'
+            '   e8 generic "Save"\n'
+            '   e9 button "Same"\n   e10 button "Same"\n   e11 Iframe ""\nFrame 1\n   e12 textbox "Inner"\n')
+
+    def test_rows_of_a_page_show_what_fields_contain(self):
+        known = guest_desktop.match_values(self.TREE, ["Mona \"M\"", "Giza"])
+        self.assertEqual(known, {3: 'Mona "M"', 4: "Giza"})
+        # A field that only one of the lists has would put values in wrong rows.
+        self.assertEqual(guest_desktop.match_values(self.TREE, ["Mona"]), {})
+        rows = guest_desktop.nodes(self.TREE)
+        text = guest_desktop.page_rows(rows, known, None)
+        self.assertIn('- [3] textbox "Name" value="Mona \\"M\\"" name="n"', text)
+        self.assertIn('- [5] option "Cairo"\n', text)
+        self.assertNotIn("LabelText", text)
+        self.assertEqual(guest_desktop.page_rows(rows, {}, "sav|inner").count("\n"), 2)
+
+    def test_an_action_on_a_page_needs_exactly_one_row(self):
+        rows = guest_desktop.nodes(self.TREE)
+        seen = {n: (role, name) for _, n, role, name, _ in rows}
+
+        def number(target, field=False, seen=seen):
+            return guest_desktop.target_row(rows, target, seen, field)[1]
+        self.assertEqual((number(dict(name="Save")), number(dict(row=10)), number(dict(name="Name"), True)), (7, 10, 3))
+        for target, known in ((dict(name="Same"), seen), (dict(name="None"), seen), (dict(point=[1, 2]), seen), ("x", seen),
+                              (dict(row=99), seen), (dict(row=7), {7: ("button", "Delete")}), (dict(row=7), {})):
+            with self.subTest(target=target), self.assertRaises(guest_desktop.Problem):
+                number(target, seen=known)
+
+    def test_the_pinned_programs_are_the_ones_in_the_lock(self):
         lock = json.loads((Path(__file__).resolve().parents[1] / "navi-os/upstream.lock").read_text())
         pinned = lock["pinned_components"]["cua_driver"]
         self.assertEqual((pinned["version"], pinned["url"], pinned["sha256"]),
                          (guest_desktop.VERSION, guest_desktop.URL, guest_desktop.SHA256))
+        pinned = lock["pinned_components"]["blood_browser_agents"]
+        self.assertEqual((pinned["version"], pinned["url"], pinned["sha256"]),
+                         (guest_desktop.BLOOD, guest_desktop.BLOOD_URL, guest_desktop.BLOOD_SHA256))
 
 
 if __name__ == "__main__":

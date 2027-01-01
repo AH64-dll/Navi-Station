@@ -12,11 +12,35 @@ Each agent gets its own screen by giving it a name. A screen has its own mouse, 
 
 Steps based on an old view are refused, so an agent cannot click where something used to be.
 
+## Two browsers
+
+Web addresses open in [Blood Browser](https://github.com/context-dot-dev/blood-browser) 0.1.14. It draws no window and needs much less memory. An agent gets Chrome on its screen with `{"open": "https://...", "browser": "chrome"}`. Replies say when Chrome is needed:
+
+- Passwords. Blood Browser's agent tools refuse them, and its encryption code has not been audited.
+- Audio and video. It has no decoder.
+- `file://` addresses, which change to Chrome without asking. Clicks on a point in the image.
+- Confirm dialogs, which it answers with cancel.
+- Pages that fail. Reddit opened but crashed after a while.
+- Checking how the project's own page looks for its users.
+
+Stack Overflow, Booking.com and YouTube first send an almost empty page. Navi waits up to 8 seconds for the rest. Each address opens in a new tab, because 0.1.14 can hang when it leaves a busy page.
+
+| Same page | Blood Browser | Chrome on a screen |
+|---|---|---|
+| github.com/trycua/cua | 236 MB | 602 MB |
+| react.dev | 91 MB | 500 MB |
+| Wikipedia, Cairo | 150 MB | 627 MB |
+| Fill in and send a small form | 0.6 s | 1.8 s |
+
+Nine agents with a small page each needed 165 MB together, and eight of them opened and sent a form at the same time in 1.2 s.
+
+The disk also has Blood Browser 0.1.3 for offline jobs. It stays, because those jobs compare their images with a known checksum.
+
 ## How it works
 
 - [`computer.py`](../crates/navi-vm/python/computer.py) on the PC checks each request and adds it to the history. Typed text stays out of the history.
 - [`guest_desktop.py`](../crates/navi-vm/python/guest_desktop.py) runs in Navi OS and makes the screens. The PC sends it when it is first needed, so the disk does not have to be rebuilt.
-- [cua-driver](https://github.com/trycua/cua) 0.91.1 (MIT) reads windows and sends input. Navi OS downloads it from GitHub once, 15 MB, and checks its SHA-256. This needs the internet once, unless the disk has it in `/opt/navi/cua-driver/0.91.1/`. Telemetry and updates are off.
+- [cua-driver](https://github.com/trycua/cua) 0.91.1 (MIT) reads windows and sends input. Navi OS downloads it from GitHub once, 15 MB, and checks its SHA-256. Blood Browser (MIT) is downloaded the same way, 14 MB. This needs the internet once, unless the disk has them in `/opt/navi/cua-driver/0.91.1/` and `/opt/navi/blood-browser/0.1.14/`. Telemetry and updates are off.
 
 ## Why this combination
 
@@ -37,7 +61,7 @@ Measured on January 1, 2027 in Navi OS 0.1.1 with 4 processors and no graphics c
 
 ## Limits
 
-- At most 12 screens. New ones are refused when less than 600 MB of memory is free.
+- At most 12 screens and 24 light browsers. New ones are refused when less than 600 MB of memory is free.
 - Programs that do not describe their windows, such as games and canvas apps, can only be used through points in the image.
 - cua-driver 0.91.1 clears a web dropdown when it is asked for the option that is already chosen. Navi leaves out such steps and shows the chosen option in the row. If an earlier step in the same request may have changed the dropdown, Navi stops there and the agent sends the rest after looking.
 - The owner cannot watch a screen live yet.
@@ -47,6 +71,7 @@ Measured on January 1, 2027 in Navi OS 0.1.1 with 4 processors and no graphics c
 
 ~~~sh
 python3 -B crates/navi-vm/tests/linux_machine_live.py screens --navid target/dist/navid --image navi-os-0.1.1.qcow2 --work /folder/with/space
+python3 -B crates/navi-vm/tests/linux_machine_live.py pages --navid target/dist/navid --image navi-os-0.1.1.qcow2 --work /folder/with/space
 ~~~
 
-To update cua-driver, change the version and checksum in `guest_desktop.py` and `navi-os/upstream.lock`, and run this test.
+To update cua-driver or Blood Browser, change the version and checksum in `guest_desktop.py` and `navi-os/upstream.lock`, and run these tests.

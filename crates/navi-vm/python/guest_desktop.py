@@ -9,10 +9,16 @@ profile. Agents that share a desktop take the focus from each other, and program
 that allow one instance open on the wrong agent's screen. Here they cannot.
 
 cua-driver (MIT, https://github.com/trycua/cua) reads the windows and sends the
-input. It is pinned by checksum, with telemetry and updates off.
+input. Web addresses open in Blood Browser (MIT,
+https://github.com/context-dot-dev/blood-browser) without a screen, because it
+needs much less memory than Chrome. Both are pinned by checksum, with telemetry
+and updates off.
 """
+import base64
+import gzip
 import hashlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -23,6 +29,7 @@ import shutil
 import socket
 import subprocess
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.request
@@ -30,13 +37,18 @@ import urllib.request
 VERSION = "0.91.1"
 URL = f"https://github.com/trycua/cua/releases/download/cua-driver-rs-v{VERSION}/cua-driver-rs-{VERSION}-linux-x86_64-cli.tar.gz"
 SHA256 = "97568397509b7efc2ca8d28affa316252d8524585613fbdbf9cea7981016da48"
+BLOOD = "0.1.14"  # The disk has 0.1.3 for offline jobs. It does not find fields by their label.
+BLOOD_URL = f"https://github.com/context-dot-dev/blood-browser/releases/download/v{BLOOD}/blood-browser-linux-x64.gz"
+BLOOD_SHA256 = "415e7da0b603b87ada0b6d73ee000b3125f3924b2be27360ba12cc6a5bdd13cd"
 SIZE = "1280x800"
 FIRST = 200  # T3 OS uses displays from :99 to :140 and xvfb-run starts at :99.
 SCREENS = 12
+PAGES = 24
 IDLE = 30 * 60  # A screen closes after this time without a request.
 REST = 5 * 60  # The driver alone closes after this time. The apps stay open.
 FREE_MIB = 600
 ROWS = 14000  # Characters of window content in one reply.
+PAGE_ROWS = 8000  # The same for Blood Browser, which shows the whole page and not only the visible part.
 IMAGE = 700 * 1024
 PASSED = ("view", "actions", "query", "window", "wait_for", "wait_ms")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "navi-screens"
@@ -46,49 +58,60 @@ class Problem(RuntimeError):
     """Something the agent can act on."""
 
 
-# ---- The driver ----
+# ---- Tools ----
 
 installing = threading.Lock()
 
 
-def driver():
-    """The pinned driver. An image can contain it. Otherwise it is downloaded once."""
-    for folder in (Path("/opt/navi/cua-driver"), Path.home() / ".local/share/navi/cua-driver"):
-        if (path := folder / VERSION / "cua-driver").is_file():
+def install(name, version, url, sha256, unpack):
+    """A pinned program. An image can contain it. Otherwise it is downloaded once."""
+    for folder in (Path("/opt/navi") / name, Path.home() / ".local/share/navi" / name):
+        if (path := folder / version / name).is_file():
             return path
     with installing:
         if path.is_file():
             return path
         try:
-            with urllib.request.urlopen(URL, timeout=30) as reply:
+            with urllib.request.urlopen(url, timeout=30) as reply:
                 data = reply.read(64 * 1024**2)
         except OSError as exc:
-            raise Problem(f"The screen tools could not be downloaded ({exc}). "
-                          "Navi OS needs the internet once for this.") from None
-        if hashlib.sha256(data).hexdigest() != SHA256:
-            raise Problem("The downloaded screen tools are not the expected version, so they were not used.")
-        work = path.parent.with_name(f".{VERSION}-{os.getpid()}")
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True)
-        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            for name in ("cua-driver", "LICENSE", "THIRD_PARTY_NOTICES.md"):
-                (work / name).write_bytes(archive.extractfile(name).read())
-        (work / "cua-driver").chmod(0o755)
+            raise Problem(f"{name} could not be downloaded ({exc}). Navi OS needs the internet once for this.") from None
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise Problem(f"The downloaded {name} is not the expected version, so it was not used.")
+        path.parent.parent.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(dir=path.parent.parent, prefix=f".{version}-"))
+        unpack(data, work)
+        (work / name).chmod(0o755)
         shutil.rmtree(path.parent, ignore_errors=True)
         work.rename(path.parent)
         return path
 
 
-class Driver:
-    """One cua-driver process, which only sees one screen."""
+def driver():
+    def unpack(data, work):
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            for name in ("cua-driver", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+                (work / name).write_bytes(archive.extractfile(name).read())
+    # The screen belongs to one agent, so input can use the real focus. Chrome ignores anything else.
+    return [install("cua-driver", VERSION, URL, SHA256, unpack), "mcp", "--foreground", "--no-overlay",
+            "--image-format", "jpeg", "--image-quality", "70"]
 
-    def __init__(self, env, log):
-        env = dict(env, CUA_TELEMETRY="0", DO_NOT_TRACK="1", CUA_DRIVER_RS_TELEMETRY_ENABLED="0")
-        # The screen belongs to one agent, so input can use the real focus. Chrome ignores anything else.
+
+def blood():
+    path = install("blood-browser", BLOOD, BLOOD_URL, BLOOD_SHA256,
+                   lambda data, work: (work / "blood-browser").write_bytes(gzip.decompress(data)))
+    # The project's own server runs in Navi OS, so private addresses must work.
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=navi-screen-pages.slice",
+            "--property=MemoryMax=2G", "--", path, "mcp", "--allow-private-networks", "--window-size", SIZE]
+
+
+class Tool:
+    """One program that answers MCP requests on its standard input."""
+
+    def __init__(self, command, env, log):
         with open(log, "ab") as out:
-            self.proc = subprocess.Popen(
-                [driver(), "mcp", "--foreground", "--no-overlay", "--image-format", "jpeg", "--image-quality", "70"],
-                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=out, bufsize=0)
+            self.proc = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=out,
+                                         bufsize=0)
         self.serial = 0
         self.pending = bytearray()
         self.request("initialize", dict(protocolVersion="2025-06-18", capabilities={},
@@ -99,7 +122,7 @@ class Driver:
         try:
             self.proc.stdin.write(json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n")
         except OSError:
-            raise ConnectionError("The screen driver stopped") from None
+            raise ConnectionError("The screen program stopped") from None
 
     def request(self, method, params, timeout=60):
         self.serial += 1
@@ -116,13 +139,13 @@ class Driver:
                     return reply["result"]
             if not select.select([self.proc.stdout], [], [], max(0, end - time.monotonic()))[0]:
                 self.close()
-                raise ConnectionError("The screen driver did not answer in time")
+                raise ConnectionError("The screen program did not answer in time")
             chunk = os.read(self.proc.stdout.fileno(), 1 << 20)
             if not chunk:
-                raise ConnectionError("The screen driver stopped")
+                raise ConnectionError("The screen program stopped")
             self.pending += chunk
 
-    def call(self, name, **arguments):
+    def call(self, name, /, **arguments):
         """A tool's text and image. Its own errors come back as text, with the view after them."""
         result = self.request("tools/call", dict(name=name, arguments=arguments))
         text = "\n".join(c["text"] for c in result["content"] if c["type"] == "text")
@@ -143,9 +166,13 @@ def tidy(text):
     # A label that only repeats the text below it.
     text = re.sub(r'^ *- label = "([^"\n]*?)\s*\ufffc"\n(?= *- static = "\1)', "", text, flags=re.M)
     text = re.sub(r" \[(enabled=false )?actions=\[[^\]\n]*\]\]", lambda m: " [disabled]" if m[1] else "", text).rstrip()
-    if len(text) > ROWS:
-        text = text[:ROWS].rsplit("\n", 1)[0] + "\n... more rows were left out. Use query to find a control, or scroll."
-    return text
+    return shorten(text, ROWS)
+
+
+def shorten(text, most):
+    if len(text) <= most:
+        return text
+    return text[:most].rsplit("\n", 1)[0] + "\n... more rows were left out. Use query to find a control, or scroll."
 
 
 # ---- Dropdowns ----
@@ -366,7 +393,8 @@ class Screen:
         for attempt in range(2):
             try:
                 if self.driver is None:
-                    self.driver = Driver(self.env, self.place / "driver.log")
+                    quiet = dict(CUA_TELEMETRY="0", DO_NOT_TRACK="1", CUA_DRIVER_RS_TELEMETRY_ENABLED="0")
+                    self.driver = Tool(driver(), dict(self.env, **quiet), self.place / "driver.log")
                     if self.app:
                         self.driver.call("apps", select=self.app, focus=True)
                 return self.driver.call(name, **arguments)
@@ -491,15 +519,291 @@ class Screen:
         return reply
 
 
+# ---- Pages in Blood Browser ----
+
+CHROME = 'Open the address again with "browser":"chrome"'
+NODE = re.compile(r'^( *)e(\d+) (\S+) "((?:[^"\\]|\\.)*)"(.*)$')
+FIELDS = {"textbox", "searchbox", "combobox", "listbox", "slider", "spinbutton", "Date", "DateTime", "InputTime",
+          "ColorWell"}
+CONTROLS = FIELDS | {"button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "option", "DisclosureTriangle"}
+KEYS = dict(enter="Enter", tab="Tab", escape="Escape", space="Space", backspace="Backspace", delete="Delete", home="Home",
+            end="End", pageup="PageUp", pagedown="PageDown", up="ArrowUp", down="ArrowDown", left="ArrowLeft",
+            right="ArrowRight")
+# Its rows do not show what a field contains.
+VALUES = """[...document.querySelectorAll('input,textarea,select,[contenteditable]')].filter(e =>
+!/^(hidden|checkbox|radio|button|submit|reset|image|file)$/.test(e.type) && e.getClientRects().length).map(e =>
+e.type == 'password' ? null : e.tagName == 'SELECT' ? (e.selectedOptions[0]?.label ?? '') :
+(e.value ?? e.textContent).slice(0, 200))"""
+
+# The project's own pages on this machine can be small, and they do not check the browser.
+THIN = """(text => !/^(localhost|127[.]|10[.]|192[.]168[.]|\\[)/.test(location.hostname)
+&& text.length < (document.scripts.length ? 200 : 50))((document.body?.innerText ?? '').trim())"""
+
+
+def nodes(tree):
+    """The rows of a page: indent, number, role, name and the rest."""
+    return [(m[1], int(m[2]), m[3], m[4], m[5]) for m in map(NODE.match, tree.splitlines()) if m]
+
+
+def match_values(tree, values):
+    """What each field contains, by row number. Nothing if the two lists do not fit together."""
+    main = tree.split("\nFrame ")[0]  # Pages inside the page come after it.
+    fields = [n for _, n, role, _, _ in nodes(main) if role in FIELDS]
+    return dict(zip(fields, values, strict=True)) if len(fields) == len(values) else {}
+
+
+def page_rows(rows, known, query):
+    """Rows in the same form as those of a window, without rows that say nothing."""
+    words = [w.lower() for w in query.split("|")] if query else None
+    lines = []
+    for indent, number, role, name, rest in rows:
+        if role == "LabelText" or role in ("generic", "form", "Canvas", "image", "img") and not name:
+            continue
+        if known.get(number) is not None and " value=" not in rest:
+            rest = f" value={json.dumps(known[number], ensure_ascii=False)}{rest}"
+        rest = rest.replace(f' value="{name}"', "") if role == "option" else rest
+        line = f'{indent}- [{number}] {role} "{name}"{rest}'
+        if words is None or any(w in line.lower() for w in words):
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def target_row(rows, target, seen, field):
+    """The row that an action means. `seen` has the rows that the agent saw."""
+    if not isinstance(target, dict) or ("row" in target) == ("name" in target):
+        raise Problem(f"This needs a name or a row. For a point in the image: {CHROME}.")
+    if "row" in target:
+        row = next((r for r in rows if r[1] == target["row"]), None)
+        if row is None or seen.get(target["row"]) != (row[2], row[3]):
+            raise Problem("The page changed, so this row number is old. Use a name or look again.")
+        return row
+    found = [r for r in rows if r[3] == target["name"] and r[2] != "LabelText"]
+    found = [r for r in found if r[2] in (FIELDS if field else CONTROLS)] or found
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise Problem("More than one control has this name. Use one of these rows: "
+                      + ", ".join(f"[{r[1]}] {r[2]}" for r in found[:12]))
+    raise Problem(f"No control has the exact name {str(target['name'])[:80]!r}.")
+
+
+views = itertools.count(1)  # Shared, so a view of a closed page is never valid again.
+
+
+class Page:
+    """One agent's pages in Blood Browser. It answers like a screen but draws no window."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.used = time.monotonic()
+        self.dead = False
+        self.number = 0
+        self.seen = {}
+        self.log = tempfile.NamedTemporaryFile(dir=RUNTIME, prefix="page-")
+        env = {k: os.environ[k] for k in ("HOME", "USER", "LANG", "PATH", "XDG_RUNTIME_DIR") if k in os.environ}
+        self.tool = Tool(blood(), dict(env, BLOOD_BROWSER_NO_UPDATE_NOTIFIER="1", DO_NOT_TRACK="1"), self.log.name)
+
+    def close(self):
+        self.dead = True
+        self.tool.close()
+        self.log.close()
+
+    def rest(self):
+        """Its pages live in the program itself, so it cannot be restarted in between."""
+
+    def call(self, name, /, **arguments):
+        try:
+            text, image, failed = self.tool.call(name, **arguments)
+        except ConnectionError:
+            self.close()
+            raise Problem("The browser stopped, so its pages are gone. Open the address again. "
+                          f"If that repeats: {CHROME}.") from None
+        text = re.sub(r"^(Untrusted page data|Tool error) \([^)]*\): ", "", text)
+        if failed:
+            raise Problem(text[:600])
+        return text, image
+
+    def rows(self):
+        return nodes(self.call("tree", limit=64000)[0])
+
+    def tabs(self):
+        """Each tab: whether it is shown, its number, and its address and title."""
+        text, _ = self.call("tabs", action="list")
+        return [(m[1] == "*", m[2], m[3].strip()) for m in re.finditer(r"^([*-]) (\S+) ?(.*)$", text, re.M)]
+
+    def settle(self, opened):
+        """Wait until the page stops changing. Many sites first send an almost empty page with scripts, which checks
+        the browser or loads the rest. Give a new page like that more time."""
+        begun, last, same = time.monotonic(), None, 0
+        while time.monotonic() - begun < (8 if opened else 2.5):
+            try:
+                tree, _ = self.call("tree", limit=64000)
+                thin = opened and self.call("evaluate", expression=THIN)[0].strip() == "true"
+            except Problem:  # The page is being replaced.
+                if self.dead:
+                    raise
+                tree, thin = None, True
+            same = same + 1 if tree == last else 0
+            last = tree
+            if same >= 2 and not thin:
+                return
+            time.sleep(0.1)
+
+    def act(self, action):
+        if not isinstance(action, dict) or len(action) != 1:
+            raise Problem("Each action must be an object with exactly one field")
+        kind, target = next(iter(action.items()))
+        if kind in ("click", "set"):
+            rows = self.rows()
+            indent, number, role, name, rest = row = target_row(rows, target, self.seen, kind == "set")
+            ref = f"e{number}"
+            if kind == "click":
+                return self.call("click", ref=ref)
+            value = target.get("value")
+            if not isinstance(value, str):
+                raise Problem("set needs a value")
+            if 'type="password"' in rest:
+                raise Problem(f"Navi's browser does not take passwords. {CHROME} to sign in.")
+            if role in ("combobox", "listbox"):
+                options = []
+                for deeper in rows[rows.index(row) + 1:]:
+                    if len(deeper[0]) <= len(indent):
+                        break
+                    if deeper[2] == "option":
+                        options.append((deeper[3], re.search(r' value="((?:[^"\\]|\\.)*)"', deeper[4])))
+                if options:
+                    # Agents see the text of an option, and the browser wants its value.
+                    chosen = next((v[1] if v else label for label, v in options if label == value), value)
+                    return self.call("select", ref=ref, value=chosen)
+            if role in ("checkbox", "radio", "switch"):
+                return self.call("check", ref=ref, checked=value.lower() not in ("false", "off", "no", "0", ""))
+            return self.call("fill", ref=ref, value=value)
+        if kind == "key" and target in KEYS:
+            return self.call("press", key=KEYS[target])
+        if kind == "scroll" and isinstance(target, dict):
+            step = 100 * int(target.get("amount", 5))
+            x, y = dict(up=(0, -step), down=(0, step), left=(-step, 0), right=(step, 0))[target.get("direction", "down")]
+            return self.call("scroll", x=x, y=y)
+        if kind == "expect" and isinstance(target, str):
+            return self.call("wait", text=target, timeoutMs=10000)
+        raise Problem(f"Navi's browser has no {kind!r} action. Use click, set, key, scroll or expect. Otherwise: {CHROME}.")
+
+    def open(self, address, wait):
+        """Open in a new tab and close the old one. Blood 0.1.14 can hang when it leaves a busy page, such as YouTube."""
+        old = next((t for now, t, title in self.tabs() if now and title != "about:blank"), None)
+        if old:
+            self.call("tabs", action="open")
+        new = next((t for now, t, _ in self.tabs() if now), None)  # A new browser has no tab yet.
+        try:
+            self.call("goto", url=address, timeoutMs=int(wait * 1000))
+        except Problem:
+            if old and not self.dead:  # Stay on the page that works.
+                self.call("tabs", action="switch", tab=old)
+                self.call("tabs", action="close", tab=new)
+            raise
+        if old:
+            self.call("tabs", action="close", tab=old)
+
+    def press(self, keys):
+        for key in str(keys).split():
+            if script := {"alt+left": "history.back()", "alt+right": "history.forward()", "f5": "location.reload()",
+                          "ctrl+r": "location.reload()"}.get(key.lower()):
+                self.call("evaluate", expression=f"setTimeout(() => {script}, 0), 1")
+                time.sleep(0.2)
+            elif key.lower() == "ctrl+w":
+                if len(tabs := self.tabs()) > 1:
+                    self.call("tabs", action="close", tab=next(t for now, t, _ in tabs if now))
+            else:
+                *held, last = key.split("+")
+                held = [dict(ctrl="Control", alt="Alt", shift="Shift").get(h.lower(), h) for h in held]
+                self.call("press", key="+".join([*held, KEYS.get(last.lower(), last)]))
+
+    def handle(self, request):
+        note, failed = [], False
+        if request.get("actions") and request.get("view") != self.number:
+            note.append(f"Nothing was done, because view {request.get('view')} is old. Use the view below.")
+            request, failed = dict(request, actions=None, keys=None), True
+        what, before = request.get("open"), set()
+        try:
+            if what:
+                self.open(what, min(60, max(2, float(request.get("open_wait", 30)))))
+            before = {t for _, t, _ in self.tabs()}
+            if wanted := str(request.get("app") or "").lower():
+                tab = next((t for _, t, title in self.tabs() if wanted in title.lower()), None)
+                if tab is None:
+                    raise Problem(f"No open page matches {wanted!r}.")
+                self.call("tabs", action="switch", tab=tab)
+            for number, action in enumerate(request.get("actions") or [], 1):
+                try:
+                    self.act(action)
+                except Problem as exc:
+                    raise Problem(f"Step {number} failed, and the steps after it were not done. {exc}") from None
+            if request.get("keys"):
+                self.press(request["keys"])
+        except Problem as exc:
+            if self.dead:
+                raise
+            note.append(str(exc))
+            failed = True
+        # A link can open a tab, which a person would then see.
+        if before and (fresh := [t for _, t, _ in self.tabs() if t not in before]):
+            self.call("tabs", action="switch", tab=fresh[-1])
+        if any(request.get(k) for k in ("open", "actions", "keys", "app")):
+            self.settle(bool(what) and not failed)
+        tree, _ = self.call("tree", limit=64000)
+        rows = nodes(tree)
+        try:
+            known = match_values(tree, json.loads(self.call("evaluate", expression=VALUES, limit=64000)[0]))
+        except (Problem, ValueError, TypeError):
+            if self.dead:
+                raise
+            known = {}
+        self.seen = {n: (role, name) for _, n, role, name, _ in rows}
+        self.number = next(views)
+        if any('type="password"' in rest for *_, rest in rows):
+            note.append(f"This page asks for a password, which Navi's browser does not take. {CHROME} to sign in.")
+        shown = page_rows(rows, known, request.get("query"))
+        tabs = self.tabs()
+        if any(now and title.strip() == "about:blank" for now, _, title in tabs):
+            note.append(f"The page stopped or did not open. {CHROME} if this repeats.")
+        elif len(rows) < 4 and not request.get("query"):
+            note.append(f"This page is almost empty here. If it should show more: {CHROME}.")
+        text = [f"Navi's browser. Current view {self.number}", *note,
+                "Page: " + next((title for now, _, title in tabs if now), "")]
+        if len(tabs) > 1:
+            others = "; ".join(title[:100] for now, _, title in tabs if not now)
+            text.append(f"Other tabs, which app can switch to: {others}")
+        reply = dict(text="\n".join([*text, shorten(shown, PAGE_ROWS)]), failed=failed)
+        if request.get("image", True):
+            try:
+                reply.update(self.picture())
+            except Problem:
+                reply["text"] += "\nThere is no image of this page."
+        return reply
+
+    def picture(self):
+        _, image = self.call("screenshot")
+        data = base64.b64decode(image["data"])
+        try:  # A photo is several times smaller as a JPEG.
+            done = subprocess.run(["convert", "png:-", "-quality", "70", "jpeg:-"], input=data, capture_output=True,
+                                  timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            done = None
+        if done and not done.returncode and len(done.stdout) < len(data):
+            return dict(image=base64.b64encode(done.stdout).decode(), mime="image/jpeg")
+        return dict(image=image["data"], mime="image/png") if len(image["data"]) <= IMAGE else {}
+
+
 def titles(apps):
     return ", ".join(f"{a['app']} (\"{str(a.get('title'))[:60]}\")" for a in apps)
 
 
 class Desk:
-    """All screens. Each belongs to one project, and agents choose its name."""
+    """All screens and pages. Each belongs to one project, and agents choose its name."""
 
     def __init__(self):
         self.screens = {}
+        self.pages = {}  # For the names that use Blood Browser now. They can have a screen too.
         self.lock = threading.Lock()
         self.starting = {}  # One lock for each screen, so agents do not wait for each other.
         self.pending = set()  # Numbers of screens that are starting.
@@ -512,6 +816,9 @@ class Desk:
                 now = time.monotonic()
                 old = [k for k, s in self.screens.items() if s.dead or now - s.used > IDLE]
                 closing = [self.screens.pop(k) for k in old if not self.screens[k].lock.locked()]
+                unused = [k for k, p in self.pages.items()
+                          if (p.dead or now - p.used > IDLE) and not p.lock.locked()]
+                closing += [self.pages.pop(k) for k in unused]
                 resting = [s for s in self.screens.values() if s.driver and now - s.used > REST]
             for screen in closing:
                 screen.close()
@@ -551,6 +858,24 @@ class Desk:
                 with self.lock:
                     self.pending.discard(number)
 
+    def page(self, key):
+        with self.lock:
+            page = self.pages.get(key)
+            if page and not page.dead:
+                return page
+            if len(self.pages) >= PAGES:
+                raise Problem(f"All {PAGES} browsers are in use. Close one with close.")
+        if free_mib() < FREE_MIB:
+            raise Problem("Navi OS is low on memory. Close a screen or a program first.")
+        made = Page()
+        with self.lock:
+            page = self.pages.get(key)
+            if not page or page.dead:
+                self.pages[key] = page = made
+        if page is not made:
+            made.close()
+        return page
+
     def reserved(self):
         used = {int(p.name[1:]) for p in Path("/tmp/.X11-unix").glob("X*") if p.name[1:].isdigit()}
         return used | self.pending
@@ -562,11 +887,27 @@ class Desk:
         key = (project, name)
         if request.get("close"):
             with self.lock:
-                screen = self.screens.pop(key, None)
-            if screen:
+                found = [s for s in (self.screens.pop(key, None), self.pages.pop(key, None)) if s]
+            for screen in found:
                 with screen.lock:
                     screen.close()
-            return dict(text="Closed." if screen else "That screen is not open.")
+            return dict(text="Closed." if found else "That screen is not open.")
+        what = request.get("open")
+        light = bool(what and re.match(r"https?://\S+$", what)) and request.get("browser") != "chrome"
+        if light or not what and key in self.pages:
+            page = self.page(key)
+            with page.lock:
+                page.used = time.monotonic()
+                try:
+                    return page.handle(request)
+                finally:
+                    page.used = time.monotonic()
+        if what:  # From now on this name means its screen.
+            with self.lock:
+                page = self.pages.pop(key, None)
+            if page:
+                with page.lock:
+                    page.close()
         new = key not in self.screens
         while True:
             screen = self.get(key, Path.home() / "Code" / request["folder"])

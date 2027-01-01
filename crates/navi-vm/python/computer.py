@@ -10,7 +10,8 @@ import secrets
 import time
 
 LIMIT = 65536
-FIELDS = {"screen": str, "open": str, "app": str, "keys": str, "query": str, "wait_for": str, "actions": list,
+FIELDS = {"screen": str, "open": str, "app": str, "keys": str, "query": str, "browser": str, "wait_for": str,
+          "actions": list,
           "view": int, "window": int, "wait_ms": int, "wait": (int, float), "image": bool, "close": bool}
 # Downloading the driver, starting a screen and opening a program can come together.
 LONGEST = 150

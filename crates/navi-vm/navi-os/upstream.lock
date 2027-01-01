@@ -33,6 +33,14 @@
       "sha256": "529a9ea965764f1f831ec84805113e5ce997ecac47ab998f9c31becab0f0b25f",
       "install_path": "/usr/local/bin/blood-browser"
     },
+    "blood_browser_agents": {
+      "version": "0.1.14",
+      "url": "https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.14/blood-browser-linux-x64.gz",
+      "sha256": "415e7da0b603b87ada0b6d73ee000b3125f3924b2be27360ba12cc6a5bdd13cd",
+      "license": "MIT",
+      "install_path": "~/.local/share/navi/blood-browser/0.1.14/blood-browser",
+      "install_time": "first use of a web page by an agent"
+    },
     "cua_driver": {
       "version": "0.91.1",
       "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.91.1/cua-driver-rs-0.91.1-linux-x86_64-cli.tar.gz",
